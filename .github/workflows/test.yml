@@ -103,7 +103,7 @@ jobs:
           # A new firmware has no CPU overlay or matching poster snapshot yet.
           # Exercise installation and the guest's own newfs_apfs on ARM Linux.
           if [[ "$GITHUB_REF" == refs/heads/iphone18pm-* ]]; then
-            printf 'android=true\nfwprep=true\n' >> "$GITHUB_OUTPUT"
+            printf 'android=true\nfwprep=true\ngpu_perf=true\n' >> "$GITHUB_OUTPUT"
             if [[ "$DISPLAY_CLOCK" == true ]]; then
               printf 'clock=true\nphone=true\n' >> "$GITHUB_OUTPUT"
             elif [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || "$DISPLAY_CHECK" == true ]] || ! git diff --quiet HEAD^ HEAD -- \
@@ -213,6 +213,7 @@ jobs:
           python3 tests/host/test_display_refresh_intervals.py
           python3 tests/host/test_phone_timing_options.py
           python3 tests/host/test_cpu_refresh_limit.py
+          python3 tests/host/test_service_availability.py
       - name: Java unit tests
         if: needs.plan.outputs.android == 'true'
         run: |
