@@ -393,14 +393,14 @@ jobs:
           chmod 755 build/android/ikernel
           scripts/build-fwprep.sh host
           df -h "$RUNNER_TEMP"
-            lscpu | grep -E 'Model name|Flags'
-        - name: Check shared cache selection and display identity
-          run: |
-            flags=(-std=gnu++20 -O2 -fno-exceptions -fno-rtti -pthread -ffunction-sections -fdata-sections -Wl,--gc-sections)
-            c++ "${flags[@]}" tests/host/loaderheadertest.cpp -o build/host/loaderheadertest
-            c++ "${flags[@]}" tests/host/identitytest.cpp kernel/{identity,path,darwin}.cpp -o build/host/identitytest
-            build/host/loaderheadertest
-            build/host/identitytest
+          lscpu | grep -E 'Model name|Flags'
+      - name: Check shared cache selection and display identity
+        run: |
+          flags=(-std=gnu++20 -O2 -fno-exceptions -fno-rtti -pthread -ffunction-sections -fdata-sections -Wl,--gc-sections)
+          c++ "${flags[@]}" tests/host/loaderheadertest.cpp -o build/host/loaderheadertest
+          c++ "${flags[@]}" tests/host/identitytest.cpp kernel/{identity,path,darwin}.cpp -o build/host/identitytest
+          build/host/loaderheadertest
+          build/host/identitytest
       - name: Verify the 24C101 restore image
         working-directory: ${{ runner.temp }}
         run: |
@@ -424,19 +424,19 @@ jobs:
             grep -Fx "$line" "$identity"
           done
           test -s "$root/sbin/launchd"
-            cryptex="$root/private/preboot/Cryptexes"
-            test -s "$cryptex/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e_x1"
-            test -d "$cryptex/ExclaveOS/System/ExclaveKit"
+          cryptex="$root/private/preboot/Cryptexes"
+          test -s "$cryptex/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e_x1"
+          test -d "$cryptex/ExclaveOS/System/ExclaveKit"
           test -e "$root/.system-volume"
           test -e "$root/private/var/.data-volume"
       - name: Locate shared caches after a failed install
         if: failure()
         run: |
           root="$RUNNER_TEMP/root"
-            if [[ -d "$root/private/preboot/Cryptexes" ]]; then
-              find "$root/private/preboot/Cryptexes" \( -name 'dyld_shared_cache_arm64e*' -o -name com.apple.dyld -o -name ExclaveOS \
-                -o -name ExclaveKit -o -iname 'silmanager*' -o -iname '*secureindicatorassets*' \) \
-                -printf '%y %s %P %l\n' | sort -k3 | sed -n '1,20p'
+          if [[ -d "$root/private/preboot/Cryptexes" ]]; then
+            find "$root/private/preboot/Cryptexes" \( -name 'dyld_shared_cache_arm64e*' -o -name com.apple.dyld -o -name ExclaveOS \
+              -o -name ExclaveKit -o -iname 'silmanager*' -o -iname '*secureindicatorassets*' \) \
+              -printf '%y %s %P %l\n' | sort -k3 | sed -n '1,20p'
             df -h "$root"
           fi
 
