@@ -381,7 +381,6 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        awaitingFace = savedInstanceState != null && savedInstanceState.getBoolean("waiting_for_face");
         visible = self;
         if (!Device.current(this).wifiBridge()) WifiLink.stop();
         if (Setup.needed(this)) {  // a device not set up yet: the guide first
@@ -991,26 +990,6 @@ public final class MainActivity extends Activity {
      */
     private boolean lockEntryPending = true;
     private boolean started;
-    private static final int VERIFY_FACE = 1201;
-    private boolean faceProtected, awaitingFace;
-    private long approvedAt;
-
-    static void faceEnrollmentChanged() {
-        MainActivity a = visible == null ? null : visible.get();
-        if (a == null || !a.phone || a.isDestroyed() || a.isFinishing()) return;
-        if (!FaceVault.enabled(a)) return;
-        a.faceProtected = true;
-        a.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        a.hidePanel(true);
-        a.updatePip();
-        if (a.isInPictureInPictureMode()) a.finish();
-        else if (a.started) a.recreate();
-    }
-
-    // Protect the Android panel only. The guest receives no authentication result.
-    private void hidePanel(boolean hidden) {
-        findViewById(android.R.id.content).setVisibility(hidden ? View.INVISIBLE : View.VISIBLE);
-    }
     private boolean lockReceiverRegistered;
     private final android.content.BroadcastReceiver lockReceiver =
             new android.content.BroadcastReceiver() {
@@ -1018,11 +997,6 @@ public final class MainActivity extends Activity {
                 public void onReceive(android.content.Context context, android.content.Intent intent) {
                     if (android.content.Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
                         if (nfc != null) nfc.cancel();
-                        if (faceProtected && started) {
-                            hidePanel(true);
-                            recreate();
-                            return;
-                        }
                         lockEntryPending = true;
                         // Android's screen going off locks iOS too, where its Lock
                         // Screen is asked for; waking it is the return's work.
@@ -1047,7 +1021,7 @@ public final class MainActivity extends Activity {
             lockPrefChanged = (prefs, key) -> {
                 if (!LockScreen.LOCK_PREF.equals(key)) return;
                 if (prefs.getBoolean(LockScreen.LOCK_PREF, false)) registerLockReceiver();
-                else if (!faceProtected) {
+                else {
                     unregisterLockReceiver();
                     if (panel != null) panel.cancelGuestLock();
                 }
@@ -1066,7 +1040,7 @@ public final class MainActivity extends Activity {
      */
     private void registerLockReceiver() {
         if (!phone || !started || lockReceiverRegistered) return;
-        if (!lockScreen() && !faceProtected) return;
+        if (!lockScreen()) return;
         android.content.IntentFilter lock = new android.content.IntentFilter();
         lock.addAction(android.content.Intent.ACTION_SCREEN_OFF);
         lock.addAction(android.content.Intent.ACTION_USER_PRESENT);
@@ -1087,8 +1061,7 @@ public final class MainActivity extends Activity {
     }
 
     private boolean wantsPip() {
-        return !faceProtected && Device.current(this) == Device.PHONE
-                && getSharedPreferences("panel", MODE_PRIVATE).getBoolean(PIP, false);
+        return Device.current(this) == Device.PHONE && getSharedPreferences("panel", MODE_PRIVATE).getBoolean(PIP, false);
     }
 
     // Use the displayed panel, excluding any letterboxing. The guest keeps its boot geometry.
@@ -1255,25 +1228,6 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (isFinishing()) return;
-        if (phone && !faceProtected && FaceVault.enabled(this)) {
-            faceEnrollmentChanged();
-            return;
-        }
-        if (!started && faceProtected) {
-            long approved = approvedAt;
-            approvedAt = 0;
-            if (approved > 0 && android.os.SystemClock.elapsedRealtime() - approved < 5000
-                    && !getSystemService(android.app.KeyguardManager.class).isDeviceLocked()) {
-                hidePanel(false);
-                startPanel();
-            } else {
-                if (awaitingFace) return;
-                awaitingFace = true;
-                startActivityForResult(FaceUnlockActivity.verify(this), VERIFY_FACE);
-                return;
-            }
-        }
         if (!isFinishing() && (AppLanguage.needsRefresh(this)
                 || appliedThemeMode != ThemePrefs.mode(this))) {
             if (pendingQuickActions) {
@@ -1320,7 +1274,6 @@ public final class MainActivity extends Activity {
     @Override
     protected void onSaveInstanceState(android.os.Bundle out) {
         super.onSaveInstanceState(out);
-        out.putBoolean("waiting_for_face", awaitingFace);
         out.putBoolean("pending_quick_actions", pendingQuickActions || recreatePendingQuickActions);
     }
 
@@ -1338,7 +1291,7 @@ public final class MainActivity extends Activity {
         View decor = getWindow().peekDecorView();
         if (decor != null) decor.removeCallbacks(reapplyImmersive);
         if (mic != null) mic.focus(false);
-        if (!awaitingFace) pendingQuickActions = false;
+        pendingQuickActions = false;
         if (quickActions != null) quickActions.setActive(false);
         super.onPause();
     }
@@ -1363,7 +1316,6 @@ public final class MainActivity extends Activity {
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
-        if (!started && faceProtected) return;
         View decor = getWindow().peekDecorView();
         if (mic != null) mic.focus(resumed && hasFocus && !isInPictureInPictureMode());
         bluetooth.focus(resumed && hasFocus && !isInPictureInPictureMode());
@@ -1396,20 +1348,6 @@ public final class MainActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
-        if (isFinishing()) return;
-        faceProtected = phone && FaceVault.enabled(this);
-        if (faceProtected) {
-            getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-            hidePanel(true);
-            return;
-        }
-        awaitingFace = false;
-        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        hidePanel(false);
-        startPanel();
-    }
-
-    private void startPanel() {
         started = true;
         startGeneration++;
         volumeHandler.removeCallbacks(stopLinkWhenLockSettles);  // back: the link stays
@@ -1676,16 +1614,6 @@ public final class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int request, int result, android.content.Intent data) {
         super.onActivityResult(request, result, data);
-        if (request == VERIFY_FACE) {
-            boolean expected = awaitingFace;
-            awaitingFace = false;
-            if (expected && !started && !isFinishing()) {
-                if (result == RESULT_OK && data != null)
-                    approvedAt = data.getLongExtra(FaceUnlockActivity.APPROVED_AT, 0);
-                else finishAndRemoveTask();
-            }
-            return;
-        }
         if (request == BluetoothPower.ENABLE) bluetooth.enableResult(result == RESULT_OK);
         else if (request == BluetoothPairing.DISCOVERABLE) bluetooth.pairing.result(result);
     }
@@ -1807,12 +1735,6 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onStop() {
-        approvedAt = 0;
-        if (faceProtected) hidePanel(true);
-        if (!started) {
-            super.onStop();
-            return;
-        }
         started = false;
         lockEntryPending = true;  // coming back from here is an entry
         if (panel != null) {

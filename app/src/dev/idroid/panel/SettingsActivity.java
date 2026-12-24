@@ -173,8 +173,6 @@ public final class SettingsActivity extends Activity {
         }
         if (rebuildIcons != null && rebuildIcons.isChecked() != panelPrefs.getBoolean(
                 IconCache.REBUILD + Device.current(this).profile(this).model, false)) render();
-        if (resumedOnce && page == Page.DISPLAY && Device.current(this) == Device.PHONE
-                && faceEnabled != FaceVault.enabled(this)) render();
         if (resumedOnce && page == Page.HARDWARE && Device.current(this) == Device.PHONE
                 && (micEnabled != MicLink.enabled(this) || cellularGranted != CellularLink.granted(this))) render();
         // The preference listener is unregistered on stop: a routing changed from the panel
@@ -497,8 +495,6 @@ public final class SettingsActivity extends Activity {
         }
         return null;
     }
-
-    private boolean faceEnabled;
 
     private void render() {
         if (isFinishing() || isDestroyed()) return;  // a preference change can outlive the page
@@ -1083,9 +1079,6 @@ public final class SettingsActivity extends Activity {
                         "dynamic island notch " + searchTranslations(islandRes),
                         R.drawable.ic_ui_home_display, indigo);
             }
-            if (FaceExtractor.available() || FaceVault.enabled(this))
-                indexSetting(R.string.face_title, "face unlock camera 人脸 面容 解锁",
-                        Page.DISPLAY, R.drawable.ic_ui_home_display, indigo);
             indexSetting(R.string.settings_lock_screen,
                     "lock screen cover sheet passcode wake sleep side button return entry "
                             + "锁屏 锁定 密码 唤醒 返回 进入 鎖定畫面 密碼",
@@ -1644,11 +1637,6 @@ public final class SettingsActivity extends Activity {
                     panelPrefs.getBoolean(LockScreen.LOCK_PREF, false),
                     (button, checked) -> panelPrefs.edit()
                             .putBoolean(LockScreen.LOCK_PREF, checked).apply());
-            faceEnabled = FaceVault.enabled(this);
-            if (faceEnabled || FaceExtractor.available())
-                row(group(null), getString(R.string.face_title),
-                        getString(faceEnabled ? R.string.face_settings_on : R.string.face_settings_off),
-                        view -> startActivity(FaceUnlockActivity.manage(this)));
         }
         g = group(getString(R.string.panel_brightness));
         android.widget.SeekBar brightness = new android.widget.SeekBar(this);
