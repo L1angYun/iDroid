@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Android GPU components
+
+on:
+  push:
+    branches: [iphone18pm-nfc]
+    paths:
+      - 'gpu/patches/metal2vulkan/**'
+      - 'gpu/patches/reims-vgpu/**'
+      - 'gpu/host/**'
+      - 'gpu/sources.lock'
+      - 'scripts/build-gpu.sh'
+      - '.github/workflows/android-gpu.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-gpu-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android-gpu:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Prepare pinned graphics sources and Android toolchain
+        run: |
+          ndk=29.0.14206865
+          if [ ! -d "$ANDROID_HOME/ndk/$ndk" ]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk" >/dev/null
+          fi
+          test -d "$ANDROID_HOME/ndk/$ndk"
+          echo "ANDROID_NDK=$ANDROID_HOME/ndk/$ndk" >> "$GITHUB_ENV"
+          scripts/gpu-sources.sh reims-vgpu metal2vulkan
+          cd work/src/reims-vgpu
+          rustup toolchain install
+          rustup target add aarch64-linux-android
+      - name: Build and check the matching host, library and shader compiler
+        run: |
+          scripts/build-gpu.sh lib
+          scripts/build-gpu.sh host
+          cd build/gpu/host
+          tools=$(echo "$ANDROID_NDK"/toolchains/llvm/prebuilt/*/bin)
+          for binary in bin/gpu-host bin/reims-vgpu-compile lib/libreims_vgpu.so; do
+            "$tools/llvm-strip" --strip-unneeded "$binary"
+            "$tools/llvm-readelf" -h "$binary" | grep -E 'Machine: +AArch64'
+          done
+          "$tools/llvm-readelf" -d bin/gpu-host | grep -F '[libreims_vgpu.so]'
+          echo "$GITHUB_SHA" > revision.txt
+          sha256sum bin/* lib/* LICENSES.txt revision.txt > SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-gpu-arm64
+          path: build/gpu/host/
+          if-no-files-found: error
+          retention-days: 3

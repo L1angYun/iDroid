@@ -1,0 +1,245 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: L1angYun <76769653+L1angYun@users.noreply.github.com>
+Date: Thu, 24 Dec 2026 15:18:44 +0800
+Subject: [PATCH] Runtime: check for a returned texture before committing
+ device memory
+
+A foreground texture miss can race a return during Vulkan buffer creation. Try the normal fit once after preparing the buffer. Keep one event and the block number, discard the unbound buffer on reuse or stop, and leave replay and the maker alone. Test both a unit and a 23.125 MiB return on the device path.
+
+Independently implemented for this revision following the race and test scenario reported in https://github.com/FengQiuFQ/MapleDroid-Next/pull/255
+
+Upstream-Status: Pending
+Signed-off-by: L1angYun <76769653+L1angYun@users.noreply.github.com>
+---
+ crates/metal2vulkan-runtime/src/memory.rs     | 106 ++++++++++++++++--
+ .../metal2vulkan-runtime/src/tests/places.rs  |  39 +++++++
+ 2 files changed, 136 insertions(+), 9 deletions(-)
+
+diff --git a/crates/metal2vulkan-runtime/src/memory.rs b/crates/metal2vulkan-runtime/src/memory.rs
+index c472fae4a04dfebfb95ff83e0284c44b1206930e..a527bb5d32645d9c6c696d1e0309bfb4eb3eda2e 100644
+--- a/crates/metal2vulkan-runtime/src/memory.rs
++++ b/crates/metal2vulkan-runtime/src/memory.rs
+@@ -1252,6 +1252,9 @@ pub(crate) struct Pool {
+     /// Gate between a take’s first miss and its allocation reservation.
+     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+     miss: Mutex<Option<WindowGate>>,
++    /// Test a return after the spare buffer exists but before device memory is allocated.
++    #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
++    pub(crate) texture_buffer_ready: Mutex<Option<WindowGate>>,
+     /// For the device tests: the gate an allocation whose first call failed for want of memory
+     /// meets once before its own pass ([`gate_failed`](Self::gate_failed)).
+     #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+@@ -1688,6 +1691,7 @@ struct Make {
+     block: BlockId,
+     allocation: AllocationId,
+     started: u64,
++    wakes: u64,
+ }
+ 
+ /// What a block is: a range of an allocation.
+@@ -1810,6 +1814,8 @@ impl Pool {
+             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+             miss: Mutex::new(None),
+             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
++            texture_buffer_ready: Mutex::new(None),
++            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+             failed: Mutex::new(None),
+             #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
+             give_back_gate: Mutex::new(None),
+@@ -2491,7 +2497,20 @@ impl Pool {
+         if let Some(memory) = self.await_unit(core, class, (len, align), &make, site, started)? {
+             return Ok(memory);
+         }
+-        let memory = self.own(core, class, len, align, make, site)?;
++        let spare = prepare_buffer(core, len.max(ALLOCATION_LEN), None)?;
++        if class == MemoryClass::Private
++            && matches!(site, Site::TextureBlock)
++            && len >= ALLOCATION_LEN
++        {
++            #[cfg(all(test, any(m2v_gpu, m2v_cpu_icd)))]
++            meet(&self.texture_buffer_ready);
++            if let Some(result) = self.returned_texture(&make, len, align) {
++                // SAFETY: neither bound nor published. Drop outside the pool lock, also on stop.
++                unsafe { core.device.destroy_buffer(spare.buffer, None) };
++                return result.map(|memory| self.took(class, memory, started, false));
++            }
++        }
++        let memory = self.own(core, class, (len, align), make, site, spare)?;
+         let mut state = self.lock();
+         self.settle(&mut state, class);
+         self.wake(&mut state);
+@@ -2575,9 +2594,37 @@ impl Pool {
+             block: id,
+             allocation: allocation_number(&mut state),
+             started: make_started,
++            wakes: state.wakes,
+         }))
+     }
+ 
++    /// A previous frame may release a whole texture while Vulkan prepares our buffer.
++    /// Retry only the ordinary fit, without starting a second take or waiting for a return.
++    /// None leaves the caller to bind its own allocation.
++    fn returned_texture(&self, make: &Make, len: u64, align: u64) -> Option<Result<Memory, Error>> {
++        let class = MemoryClass::Private;
++        let mut state = self.lock();
++        if state.stop {
++            return Some(Err(Error::Quiesced));
++        }
++        // Long blocks only come back through a wake. A freshly stocked unit need not wake us.
++        if state.unmapped
++            || state.shares[class.index()].idle < len
++            || (len > ALLOCATION_LEN && make.wakes == state.wakes)
++        {
++            return None;
++        }
++        let fit = state.fit(class, len, align, true)?;
++        Some(Ok(self.landed(
++            state,
++            class,
++            fit,
++            (make.block, len),
++            Site::TextureBlock,
++            false,
++        )))
++    }
++
+     /// The block `id` of `len` bytes at `fit`, the free range of the class a take at `site` lands
+     /// in: counted, and the block-maker thread woken where the take is owed a look, as it landed
+     /// in an idle allocation (the class's last wholly free unit among them, which the thread
+@@ -2733,15 +2780,22 @@ impl Pool {
+         &self,
+         core: &Core,
+         class: MemoryClass,
+-        len: u64,
+-        align: u64,
++        (len, align): (u64, u64),
+         make: Make,
+         site: Site,
++        spare: UnboundBuffer,
+     ) -> Result<Memory, Error> {
+         let started = make.started;
+         let length = len.max(ALLOCATION_LEN);
+-        let mut allocation =
+-            make_allocation(core, class, length, Some(site), make.allocation, None)?;
++        let mut allocation = bind_allocation(
++            core,
++            class,
++            length,
++            Some(site),
++            make.allocation,
++            None,
++            spare,
++        )?;
+         let made = crate::host_time();
+         allocation.made = (started, made.saturating_sub(started));
+         let bytes = allocation.len;
+@@ -4620,14 +4674,23 @@ fn make_allocation(
+     id: AllocationId,
+     replay: Option<Opaque>,
+ ) -> Result<Allocation, Error> {
++    let spare = prepare_buffer(core, len, replay)?;
++    bind_allocation(core, class, len, site, id, replay, spare)
++}
++
++/// Owned until passed to bind_allocation or explicitly destroyed on a late pool hit.
++struct UnboundBuffer {
++    buffer: vk::Buffer,
++    requirements: vk::MemoryRequirements,
++}
++
++fn prepare_buffer(core: &Core, len: u64, replay: Option<Opaque>) -> Result<UnboundBuffer, Error> {
+     let device = &core.device;
+     let asked = replay.unwrap_or_default();
+     let mut buffer_at =
+         vk::BufferOpaqueCaptureAddressCreateInfo::default().opaque_capture_address(asked.buffer);
+-    let mut memory_at =
+-        vk::MemoryOpaqueCaptureAddressAllocateInfo::default().opaque_capture_address(asked.memory);
+-    let (create, allocate) = match core.capture_replay.is_ok() {
+-        true => (crate::replay::POOL_BUFFER, crate::replay::POOL_MEMORY),
++    let create = match core.capture_replay.is_ok() {
++        true => crate::replay::POOL_BUFFER,
+         false => Default::default(),
+     };
+     let mut info = vk::BufferCreateInfo::default()
+@@ -4644,6 +4707,31 @@ fn make_allocation(
+         unsafe { device.create_buffer(&info, None) }.map_err(Error::vulkan("vkCreateBuffer"))?;
+     // SAFETY: the buffer is the device's.
+     let requirements = unsafe { device.get_buffer_memory_requirements(buffer) };
++    Ok(UnboundBuffer {
++        buffer,
++        requirements,
++    })
++}
++
++fn bind_allocation(
++    core: &Core,
++    class: MemoryClass,
++    len: u64,
++    site: Option<Site>,
++    id: AllocationId,
++    replay: Option<Opaque>,
++    UnboundBuffer {
++        buffer,
++        requirements,
++    }: UnboundBuffer,
++) -> Result<Allocation, Error> {
++    let device = &core.device;
++    let mut memory_at = vk::MemoryOpaqueCaptureAddressAllocateInfo::default()
++        .opaque_capture_address(replay.unwrap_or_default().memory);
++    let allocate = match core.capture_replay.is_ok() {
++        true => crate::replay::POOL_MEMORY,
++        false => Default::default(),
++    };
+     let mut flags = vk::MemoryAllocateFlagsInfo::default()
+         .flags(vk::MemoryAllocateFlags::DEVICE_ADDRESS | allocate);
+     let mut allocate_info = vk::MemoryAllocateInfo::default()
+diff --git a/crates/metal2vulkan-runtime/src/tests/places.rs b/crates/metal2vulkan-runtime/src/tests/places.rs
+index 78b68a3336cd6441d087b6d1109ff95497723cc6..704a24c27e49593c4ac90b543fc0ffb5f519793c 100644
+--- a/crates/metal2vulkan-runtime/src/tests/places.rs
++++ b/crates/metal2vulkan-runtime/src/tests/places.rs
+@@ -113,6 +113,45 @@ mod on_device {
+         }
+     }
+ 
++    #[test]
++    fn every_device_rechecks_a_texture_return_before_allocating_memory() {
++        let instance = crate::tests::validation::instance(&[]);
++        let devices = devices_of_the_cfgs_kind(&instance);
++        assert!(!devices.is_empty(), "no device of this cfg's kind");
++        for (name, physical) in &devices {
++            let device = Device::new(physical, DeviceOptions::default()).unwrap();
++            let core = device.core();
++            let pool = &core.pool;
++            let _hold = stocked(core);
++            let take = |len| core.take_memory(MemoryClass::Private, len, Site::TextureBlock);
++            let unit = MemoryClass::Private.block_len();
++            for len in [unit, unit + 114 * 65536] {
++                let mut previous = take(len).unwrap();
++                let before = device.counters().metrics().blocks_made;
++                for turn in 0..32 {
++                    let (ready, prepared) = mpsc::channel();
++                    let (resume, wait) = mpsc::channel();
++                    *pool.texture_buffer_ready.lock().unwrap() = Some((ready, wait));
++                    let original = previous.range(0);
++                    previous = thread::scope(|scope| {
++                        let next = scope.spawn(|| take(len));
++                        prepared.recv_timeout(PATIENCE).expect("buffer preparation");
++                        pool.give_back(previous);
++                        drop(resume);
++                        next.join().unwrap().unwrap()
++                    });
++                    assert_eq!(
++                        device.counters().metrics().blocks_made,
++                        before,
++                        "{name}: redundant allocation at {len} bytes, turn {turn}"
++                    );
++                    assert_eq!(previous.range(0), original);
++                }
++                pool.give_back(previous);
++            }
++        }
++    }
++
+     #[test]
+     fn every_device_places_textures_in_blocks() {
+         const MIB: u64 = 1 << 20;
