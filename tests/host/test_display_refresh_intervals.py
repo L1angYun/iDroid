@@ -32,6 +32,7 @@ bool mac() { return false; }
 }
 uint32_t g_panel_width = 0, g_panel_height = 0;
 bool g_phone_timing = false;
+bool g_phone_refresh_step = false;
 #define kPanelWidth (g_panel_width ? g_panel_width : 1170u)
 #define kPanelHeight (g_panel_height ? g_panel_height : 2532u)
 constexpr uint32_t kPanelPpi = 460;
@@ -164,7 +165,31 @@ void phone_timing() {
   axis(timings->arr.front(), "VerticalAttributes", 2532, 2592, 120);
   puts("phone timing: opt-in, panel dimensions, orientation, existing mode and refresh changes passed");
 }
-int main() { registry(); phone_timing(); }
+void refresh_step() {
+  for (bool phone : {false, true}) for (bool mode : {false, true}) {
+    identity::is_phone = phone;
+    g_phone_timing = mode;
+    g_nodes = {{"IOMobileFramebufferShim", {}}};
+    for (bool enable : {false, true, false}) for (int hz : {60, 90, 120, 144}) {
+      hostlink::g_refresh_hz = hz;
+      g_phone_refresh_step = enable;
+      sync_display_timing();
+      const Value& props = g_nodes.front().props;
+      const Value& rate = *props.get("IOMFBDisplayRefresh");
+      const bool use = phone && enable;
+      check(number(rate, "displayRefreshStep") == (use ? (uint64_t{1} << 32) / hz : 0),
+            "incorrect 32.32 phone step");
+      check(number(rate, "displayRefreshStepMachTime") == (use ? commpage::kFrequency / hz : 0),
+            "incorrect Mach phone step");
+      check(number(rate, "displayMinRefreshInterval") == number(rate, "displayMaxRefreshInterval") &&
+            number(rate, "displayMinRefreshIntervalMachTime") == number(rate, "displayMaxRefreshIntervalMachTime"),
+            "step changed the fixed range");
+      check(bool(props.get("TimingElements")) == (phone && mode), "step selected a different mode");
+    }
+  }
+  puts("phone step: seconds, Mach ticks, independent modes, reset and other devices passed");
+}
+int main() { registry(); phone_timing(); refresh_step(); }
 """
 
 class DisplayRefreshIntervalsTest(unittest.TestCase):

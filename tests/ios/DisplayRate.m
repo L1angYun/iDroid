@@ -37,8 +37,16 @@ static NSString *framebuffer(void) {
     if (mach_timebase_info(&tb) || !tb.denom) return @"No Mach timebase";
     NSMutableString *result = [NSMutableString stringWithFormat:@"TimingElements %lu",
             [modes isKindOfClass:NSArray.class] ? (unsigned long)[(NSArray *)modes count] : 0ul];
-    for (NSString *bound in @[@"Min", @"Max"]) {
-        NSString *key = [NSString stringWithFormat:@"display%@RefreshInterval", bound];
+    if ([modes isKindOfClass:NSArray.class] && [(NSArray *)modes count]) {
+        id mode = [(NSArray *)modes firstObject];
+        id axis = [mode isKindOfClass:NSDictionary.class] ? mode[@"VerticalAttributes"] : nil;
+        id rate = [axis isKindOfClass:NSDictionary.class] ? axis[@"PreciseSyncRate"] : nil;
+        if ([rate isKindOfClass:NSNumber.class])
+            [result appendFormat:@" / %.2f Hz", [rate doubleValue] / 65536.0];
+    }
+    for (NSString *bound in @[@"Min", @"Max", @"Step"]) {
+        NSString *key = [bound isEqualToString:@"Step"] ? @"displayRefreshStep"
+                : [NSString stringWithFormat:@"display%@RefreshInterval", bound];
         id fixed = refresh[key], ticks = refresh[[key stringByAppendingString:@"MachTime"]];
         if (![fixed isKindOfClass:NSNumber.class] || ![ticks isKindOfClass:NSNumber.class]) {
             [result appendFormat:@"\n%@ interval unavailable", bound];

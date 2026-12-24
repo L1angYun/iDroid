@@ -67,9 +67,10 @@ namespace idroid::iokit {
 
 // Optional CLI override for the built-in panel geometry (--panel WxH[@PPI]); 0 falls back to identity::get().
 uint32_t g_panel_width = 0;
-bool g_phone_timing = false;
 uint32_t g_panel_height = 0;
 uint32_t g_panel_ppi = 0;
+bool g_phone_timing = false;
+bool g_phone_refresh_step = false;
 int g_touch_rotate = 0;
 int g_glass_lead_us = -1;
 bool g_frame_pace = true;
@@ -1152,8 +1153,11 @@ void sync_display_timing() {
       set_prop(refresh, "displayMaxRefreshInterval", make_num(fixed));
       set_prop(refresh, "displayMinRefreshIntervalMachTime", make_num(ticks));
       set_prop(refresh, "displayMaxRefreshIntervalMachTime", make_num(ticks));
-      set_prop(refresh, "displayRefreshStep", make_num(0));
-      set_prop(refresh, "displayRefreshStepMachTime", make_num(0));
+      // A nonzero quantum names one full refresh period in both time
+      // bases. The bounds stay identical, even when the probe is on.
+      const bool step = g_phone_refresh_step && identity::phone();
+      set_prop(refresh, "displayRefreshStep", make_num(step ? fixed : 0));
+      set_prop(refresh, "displayRefreshStepMachTime", make_num(step ? ticks : 0));
       set_prop(n.props, "IOMFBDisplayRefresh", std::move(refresh));
     }
     Value* timings = find_mut(n.props, "TimingElements");
@@ -5767,6 +5771,14 @@ bool serve(Kobj kind, const Request& rq, ReplySpec& out) {
       }
       // Once a process for each: the compositor asks its display for two of them (underrun,
       // IdleState) every few frames.
+      // Trace only timing queries under --log frames. No method bodies or
+      // unrelated registry keys are needed to tell which path the client used.
+      if (log_on(Log::kFrames) && g_nodes[node].cls == "IOMobileFramebufferShim") {
+        const unsigned key = nm == "IOMFBDisplayRefresh" ? 1 : nm == "TimingElements" ? 2 :
+                             nm == "ColorElements" ? 3 : 0;
+        if (key && !said_before(0xD1500000ull + 2 * key))
+          logf("display query: %s %s", nm.c_str(), v ? "present" : "absent");
+      }
       if (log_on(Log::kMissing) &&
           (log_on(Log::kTrap) || !said_before(std::hash<std::string>()(nm) * 31 + static_cast<uint64_t>(node))))
         logf("IOKit property %s of %s: %s", nm.c_str(), g_nodes[node].name.c_str(), v ? "found" : "not found");
@@ -5804,6 +5816,9 @@ bool serve(Kobj kind, const Request& rq, ReplySpec& out) {
     }
     case 2811: case 2878: case 2888: {  // get_properties (XML), _bin, _bin_buf(buf, bufsize)
       if (!need_node()) return true;
+      if (log_on(Log::kFrames) && g_nodes[node].cls == "IOMobileFramebufferShim" &&
+          !said_before(0xD1500008ull))
+        logf("display query: all framebuffer properties");
       Value snapshot;
       Value all = node_properties(node, snapshot, &object_generation);
       if (all.t != Value::kDict) all.t = Value::kDict;
@@ -6453,6 +6468,9 @@ bool serve(Kobj kind, const Request& rq, ReplySpec& out) {
           }
         }
       } else if (cls == "IOMobileFramebufferShim") {
+        if (log_on(Log::kFrames) && selector == 79 && !scalars.empty() &&
+            scalars[0] == 0x40 && !said_before(0xD150000Aull))
+          logf("display query: selector 79 block 0x40, output %u bytes", inband_out);
         // The panel geometry (CLI --panel override or identity::get()). Everything else answers
         // success with zeros.
         if (selector == 8 && scalar_out >= 2) {  // GetDisplaySize

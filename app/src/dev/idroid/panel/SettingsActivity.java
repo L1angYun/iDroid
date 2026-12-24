@@ -1115,6 +1115,13 @@ public final class SettingsActivity extends Activity {
                             + " " + searchTranslations(mode.detail),
                     R.drawable.ic_ui_home_display, indigo);
         }
+        if (phone) {
+            indexSetting(R.string.settings_phone_timing,
+                    "high refresh timing step 120hz 90hz 高刷 兼容 时序 步长 "
+                            + searchTranslations(R.string.settings_phone_timing_mode,
+                                    R.string.settings_phone_timing_step, R.string.settings_phone_timing_both),
+                    Page.DISPLAY, R.drawable.ic_ui_home_display, indigo);
+        }
         if (Gpu.cpuChosen(this)) {
             indexSetting(R.string.settings_cpu_rendering,
                     "cpu software rendering gpu 渲染 软件 显卡", Page.DISPLAY,
@@ -1694,6 +1701,11 @@ public final class SettingsActivity extends Activity {
         }
         ui.row(rate, getString(R.string.settings_refresh), getString(refresh.detail),
                 R.string.settings_refresh_help, v -> chooseRefreshMode(refresh));
+        if (current == Device.PHONE) {
+            Gpu.PhoneTiming timing = Gpu.PhoneTiming.current(this);
+            ui.row(rate, getString(R.string.settings_phone_timing), getString(timing.label),
+                    R.string.settings_phone_timing_help, v -> choosePhoneTiming(timing));
+        }
         ui.footer(rate, Device.current(this).words(getString(R.string.display_next_boot)));
         if (Gpu.cpuChosen(this)) {
             // Chosen in the guide, where the GPU could not draw for iOS: turned off from here.
@@ -2200,6 +2212,16 @@ public final class SettingsActivity extends Activity {
         String[] labels = new String[modes.length];
         for (int i = 0; i < modes.length; i++) labels[i] = getString(modes[i].label);
         ui.choose(getString(R.string.settings_refresh), labels, current.ordinal(), which -> {
+            modes[which].save(this);
+            render();
+        });
+    }
+
+    private void choosePhoneTiming(Gpu.PhoneTiming current) {
+        Gpu.PhoneTiming[] modes = Gpu.PhoneTiming.values();
+        String[] labels = new String[modes.length];
+        for (int i = 0; i < modes.length; i++) labels[i] = getString(modes[i].label);
+        ui.choose(getString(R.string.settings_phone_timing), labels, current.ordinal(), which -> {
             modes[which].save(this);
             render();
         });

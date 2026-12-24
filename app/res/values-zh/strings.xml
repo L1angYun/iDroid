@@ -324,6 +324,12 @@
     <string name="settings_refresh_60_detail">60 Hz：画面更平稳，也更省电</string>
     <string name="settings_refresh_30">30 Hz（低配设备）</string>
     <string name="settings_refresh_30_detail">30 Hz：对较慢的处理器负担最小</string>
+    <string name="settings_phone_timing">高刷兼容模式（实验性）</string>
+    <string name="settings_phone_timing_off">关闭</string>
+    <string name="settings_phone_timing_mode">仅显示时序</string>
+    <string name="settings_phone_timing_step">仅刷新步长</string>
+    <string name="settings_phone_timing_both">显示时序和刷新步长</string>
+    <string name="settings_phone_timing_help">如果高刷屏上的 iOS 仍停留在 60 Hz，可尝试调整向 iOS 报告的显示参数。下次启动 iPhone 时，仅在使用 GPU 渲染且刷新率高于 60 Hz 时生效。此设置不会提高刷新率上限。</string>
     <string name="settings_gpu_driver">GPU 驱动</string>
     <string name="settings_gpu_driver_auto">自动</string>
     <string name="settings_gpu_driver_turnip">Turnip</string>

@@ -282,7 +282,7 @@ final class Gpu {
                     }
                     if (a.probe == Probe.SERVICES)
                         return serviceOptions(home, socket, true, device == Device.PHONE && enableCamera);
-                    List<String> o = options(c, home, socket, device, a, enableCamera);
+                    List<String> o = options(c, home, socket, device, a, probe, enableCamera);
                     if (probe == Probe.APPS) Collections.addAll(o, "--gpu-not", "backboardd");
                     return o;
                 }
@@ -814,7 +814,8 @@ final class Gpu {
                 "--system-env", "CA_DISABLE_COMPUTE_DOWNSAMPLE_BLUR=1");
     }
 
-    private static List<String> options(Context c, File home, String socket, Device device, Attempt a, boolean enableCamera) {
+    private static List<String> options(Context c, File home, String socket, Device device, Attempt a,
+            Probe probe, boolean enableCamera) {
         List<String> o = serviceOptions(home, socket, false, enableCamera);
         addRenderingEnvironment(o, device, a);
         // iOS draws as often as this screen refreshes, up to the rate the system allows.
@@ -833,8 +834,47 @@ final class Gpu {
         float allowed = allowedRate(c, device, a.small);
         int limit = RefreshMode.current(c).hz;
         if (limit > 0 && allowed > limit) allowed = limit;
-        if (allowed >= 10) Collections.addAll(o, "--refresh", String.valueOf(Math.round(allowed)));
+        if (allowed >= 10) {
+            int hz = Math.round(allowed);
+            Collections.addAll(o, "--refresh", String.valueOf(hz));
+            // Use the effective probe: APPS alone still composites on the CPU.
+            if (device == Device.PHONE && hz > 60 && (probe == Probe.YES || probe == Probe.EXPERIMENTAL))
+                PhoneTiming.current(c).addTo(o);
+        }
         return o;
+    }
+
+    static final PhoneTiming DEFAULT_PHONE_TIMING = PhoneTiming.OFF;
+
+    /** Optional display properties for the next iPhone boot. The selected refresh rate stays the same. */
+    enum PhoneTiming {
+        OFF(R.string.settings_phone_timing_off),
+        TIMING(R.string.settings_phone_timing_mode),
+        STEP(R.string.settings_phone_timing_step),
+        BOTH(R.string.settings_phone_timing_both);
+
+        private static final String PREF = "phone_timing";
+        final int label;
+
+        PhoneTiming(int label) {
+            this.label = label;
+        }
+
+        static PhoneTiming current(Context c) {
+            String saved = c.getSharedPreferences("panel", Context.MODE_PRIVATE).getString(PREF, null);
+            if (saved == null) return DEFAULT_PHONE_TIMING;
+            try { return valueOf(saved); }
+            catch (IllegalArgumentException e) { return OFF; }
+        }
+
+        void save(Context c) {
+            c.getSharedPreferences("panel", Context.MODE_PRIVATE).edit().putString(PREF, name()).apply();
+        }
+
+        void addTo(List<String> options) {
+            if (this == TIMING || this == BOTH) options.add("--phone-timing");
+            if (this == STEP || this == BOTH) options.add("--phone-refresh-step");
+        }
     }
 
     /**

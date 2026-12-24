@@ -48,7 +48,7 @@ on:
   workflow_dispatch:
     inputs:
       display_check:
-        description: Compare SpringBoard timing on the two arm64e phone builds
+        description: Check the four guest display modes on the two arm64e phone builds
         type: boolean
         default: false
 
@@ -84,6 +84,8 @@ jobs:
         with:
           fetch-depth: 2
       - id: filter
+        env:
+          DISPLAY_CHECK: ${{ inputs.display_check || contains(github.event.head_commit.message, '[display-check]') }}
         run: |
           all() {
             for k in guest bench host fwprep scripts android bash32 gpu_perf host_py; do
@@ -96,7 +98,7 @@ jobs:
           # Exercise installation and the guest's own newfs_apfs on ARM Linux.
           if [[ "$GITHUB_REF" == refs/heads/iphone18pm-* ]]; then
             printf 'android=true\nfwprep=true\n' >> "$GITHUB_OUTPUT"
-            if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || ! git diff --quiet HEAD^ HEAD -- \
+            if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || "$DISPLAY_CHECK" == true ]] || ! git diff --quiet HEAD^ HEAD -- \
                 .github/workflows/test.yml tools/fwprep kernel app/src/dev/idroid/panel/Device.java; then
               echo 'phone=true' >> "$GITHUB_OUTPUT"
             fi
@@ -197,6 +199,12 @@ jobs:
       - name: Host Python tests
         if: needs.plan.outputs.host_py == 'true'
         run: python3 -m unittest discover -s tests/host -p 'test_*.py'
+      - name: Phone timing and refresh settings
+        if: needs.plan.outputs.android == 'true' && needs.plan.outputs.host_py != 'true'
+        run: |
+          python3 tests/host/test_display_refresh_intervals.py
+          python3 tests/host/test_phone_timing_options.py
+          python3 tests/host/test_cpu_refresh_limit.py
       - name: Java unit tests
         if: needs.plan.outputs.android == 'true'
         run: |
@@ -390,6 +398,9 @@ jobs:
       - name: Build the timing probe
         run: |
           xcrun -sdk iphoneos clang -arch arm64e -miphoneos-version-min=16.0 -Os -Wall -Wextra \
+            -framework CoreFoundation tests/guest/mainpanel.c -o "$RUNNER_TEMP/mainpanel"
+          codesign -f -s - "$RUNNER_TEMP/mainpanel"
+          xcrun -sdk iphoneos clang -arch arm64e -miphoneos-version-min=16.0 -Os -Wall -Wextra \
             -fobjc-arc -dynamiclib -framework Foundation -framework UIKit -framework QuartzCore \
             -install_name /usr/libexec/idroid-display-probe.dylib tests/ios/DisplayProbe.m \
             -o "$RUNNER_TEMP/idroid-display-probe.dylib"
@@ -397,7 +408,9 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: timing-client
-          path: ${{ runner.temp }}/idroid-display-probe.dylib
+          path: |
+            ${{ runner.temp }}/idroid-display-probe.dylib
+            ${{ runner.temp }}/mainpanel
           retention-days: 1
 
   phone-install:
@@ -528,7 +541,7 @@ jobs:
         with:
           name: timing-client
           path: build/timing-client
-      - name: Compare iOS screen timing with and without an explicit phone mode
+      - name: Verify all phone timing options inside the guest
         if: needs.display-client.result == 'success' && matrix.phone != 'iPhone 18 Pro Max'
         run: bash scripts/test-display-timing.sh
       - name: Locate shared caches after a failed install

@@ -69,6 +69,12 @@ public class BootStatsTest {
         if (!Boolean.FALSE.equals(BootStats.macPanelPortrait(portraitBoot)))
             throw new AssertionError("effective panel override wins over portrait preference");
         slowBoot();
+        for (String flag : new String[]{"--phone-timing", "--phone-refresh-step"}) {
+            if (!BootStats.requestsGpu(java.util.Arrays.asList("ikernel", flag, "--gpu", "socket"))
+                    || !"always".equals(BootStats.dynamicIslandOverride(
+                            java.util.Arrays.asList(flag, "--dynamic-island", "always"))))
+                throw new AssertionError(flag + " consumed the next option");
+        }
         String display = "--carplay";
         java.util.List<String> withDisplay = new java.util.ArrayList<>(java.util.Arrays.asList(
                 "--serial", display, "--carplay-bluetooth", display, display));

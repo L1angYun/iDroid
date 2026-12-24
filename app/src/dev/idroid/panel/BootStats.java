@@ -59,6 +59,7 @@ final class BootStats {
         return "--no-qos-nice".equals(arg) || "--sileo".equals(arg)
                 || "--tweaks".equals(arg) || decoderFlag(arg) || "--pacga-trap".equals(arg)
                 || "--home-cores".equals(arg) || "--adaptive-phase".equals(arg)
+                || "--phone-timing".equals(arg) || "--phone-refresh-step".equals(arg)
                 || "--no-frame-pace".equals(arg) ? 1 : 2;
     }
 
