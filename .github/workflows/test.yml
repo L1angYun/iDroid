@@ -41,7 +41,7 @@ name: Test
 
 on:
   push:
-    branches: [main, 'ci/**']
+    branches: [main, 'ci/**', 'iphone18pm-*']
     paths-ignore: ['site/**', '**/*.md', '.github/ISSUE_TEMPLATE/**', '.github/prompts/**']
   pull_request:
     paths-ignore: ['site/**', '**/*.md', '.github/ISSUE_TEMPLATE/**', '.github/prompts/**']
@@ -73,6 +73,7 @@ jobs:
       bash32: ${{ steps.filter.outputs.bash32 }}
       gpu_perf: ${{ steps.filter.outputs.gpu_perf }}
       host_py: ${{ steps.filter.outputs.host_py }}
+      phone: ${{ steps.filter.outputs.phone }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -86,6 +87,16 @@ jobs:
             echo "plan: all jobs enabled ($1)"
             exit 0
           }
+          # A new firmware has no CPU overlay or matching poster snapshot yet.
+          # Exercise installation and the guest's own newfs_apfs on ARM Linux.
+          if [[ "$GITHUB_REF" == refs/heads/iphone18pm-* ]]; then
+            printf 'android=true\nfwprep=true\n' >> "$GITHUB_OUTPUT"
+            if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || ! git diff --quiet HEAD^ HEAD -- \
+                .github/workflows/test.yml tools/fwprep kernel app/src/dev/idroid/panel/Device.java; then
+              echo 'phone=true' >> "$GITHUB_OUTPUT"
+            fi
+            exit 0
+          fi
           if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
             all "event=$GITHUB_EVENT_NAME"
           fi
@@ -270,7 +281,7 @@ jobs:
 
   build-ikernel:
     needs: plan
-    if: needs.plan.outputs.guest == 'true' || needs.plan.outputs.host == 'true'
+    if: needs.plan.outputs.guest == 'true' || needs.plan.outputs.host == 'true' || needs.plan.outputs.phone == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -359,6 +370,54 @@ jobs:
         with:
           path: build/android/ikernel-base
           key: ${{ steps.head-key.outputs.key }}
+
+  phone-install:
+    needs: [plan, build-ikernel]
+    if: needs.plan.outputs.phone == 'true'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: tools/fwprep/go.mod
+          cache-dependency-path: tools/fwprep/go.sum
+      - uses: actions/download-artifact@v8
+        with:
+          name: ikernel
+          path: build/android
+      - name: Prepare fwprep
+        run: |
+          chmod 755 build/android/ikernel
+          scripts/build-fwprep.sh host
+          df -h "$RUNNER_TEMP"
+      - name: Verify the 24C101 restore image
+        working-directory: ${{ runner.temp }}
+        run: |
+          if ! command -v aria2c >/dev/null; then
+            sudo apt-get update -q && sudo apt-get install -y -q aria2
+          fi
+          aria2c -x 8 -s 8 -k 16M --file-allocation=none --max-tries=5 --retry-wait=3 \
+            --checksum=sha-256=c254759699eac84ace2dff0b27c58da86d9a9a0a1f3d4d31aa417c81084cc07c \
+            --console-log-level=warn --summary-interval=0 -o phone.ipsw \
+            'https://updates.cdn-apple.com/2026FallFCS/0c005b40-e91c-4d78-a2d3-0f4a00b8c40e/iPhone19,2,iPhone19,3,iPhone19,7_27.3.1_24C101_Restore.ipsw'
+      - name: Install with the default profile and check the resulting root
+        run: |
+          set -o pipefail
+          root="$RUNNER_TEMP/root"
+          build/host/fwprep install -local-ipsw -firmware "$RUNNER_TEMP/firmware" \
+            -root "$root" -ikernel "$PWD/build/android/ikernel" < "$RUNNER_TEMP/phone.ipsw" \
+            2>&1 | grep -v '^progress ' | tail -40
+          identity="$root/System/Library/Caches/idroid/identity"
+          for line in machine=iPhone19,3 board=V64AP target_type=V64 os_version=27.3.1 os_build=24C101 \
+                      panel_width=1320 panel_height=2868 panel_ppi=460; do
+            grep -Fx "$line" "$identity"
+          done
+          test -s "$root/sbin/launchd"
+          test -e "$root/.system-volume"
+          test -e "$root/private/var/.data-volume"
 
   build-host:
     needs: plan
