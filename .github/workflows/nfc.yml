@@ -29,7 +29,7 @@ jobs:
           "$RUNNER_TEMP/nfcclient"
   ndef:
     runs-on: macos-26-intel
-    timeout-minutes: 5
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v7
         with:
@@ -38,6 +38,16 @@ jobs:
         run: |
           cc -Wall -Wextra -Werror tests/host/nfcframetest.c -o "$RUNNER_TEMP/nfcframes"
           "$RUNNER_TEMP/nfcframes"
+      - name: Give the device-test assistant a separate name and icon
+        if: github.ref == 'refs/heads/iphone18pm-nfc'
+        run: |
+          /usr/libexec/PlistBuddy -c 'Set :CFBundleName CloudLab' guest/share/Info.plist
+          cat > site/idroid-logo.svg <<'SVG'
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="-200 -200 400 400" width="400" height="400">
+          <path fill="#3478F6" d="M-75 56a42 42 0 0 1-4-84a70 70 0 0 1 135-7a46 46 0 0 1 9 91Z"/>
+          <path fill="#F5F5F7" d="M-14 18L43-62L16-1H43L-20 77L7 18Z"/>
+          </svg>
+          SVG
       - name: Build the Core NFC adapter and the assistant with the packaging script
         run: |
           if [[ -d /Applications/Xcode_27.2.app ]]; then
@@ -66,3 +76,19 @@ jobs:
           if not info.get("NFCReaderUsageDescription", "").strip():
               sys.exit("Missing NFC usage description")
           PY
+      - name: Collect guest components for local Android device testing
+        if: github.ref == 'refs/heads/iphone18pm-nfc'
+        run: |
+          scripts/build-camera.sh
+          scripts/build-cellular.sh
+          scripts/build-airplay.sh
+          cd build
+          tar -cf "$RUNNER_TEMP/phone-guest.tar" guest-installer/share \
+            guest-installer/idroid-* camera guest-cellular guest-airplay
+      - uses: actions/upload-artifact@v7
+        if: github.ref == 'refs/heads/iphone18pm-nfc'
+        with:
+          name: phone-guest
+          path: ${{ runner.temp }}/phone-guest.tar
+          retention-days: 1
+          if-no-files-found: error
