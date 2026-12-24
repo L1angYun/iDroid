@@ -32,7 +32,7 @@ final class BluetoothInquiry extends BroadcastReceiver {
     private final Map<BluetoothDevice, Integer> found = new HashMap<>();
     private final boolean observeAccessory;
     private volatile boolean started, stopped, finished;
-    private volatile int received, sent;
+    private volatile int received, sent, otherTransport, invalidSignal, incomplete, invalidRecord, errors;
 
     private BluetoothInquiry(FileDescriptor fd, BluetoothDiscovery.AudioPeers<BluetoothDevice> audio,
                              boolean observeAccessory) {
@@ -125,7 +125,9 @@ final class BluetoothInquiry extends BroadcastReceiver {
             context.unregisterReceiver(receiver);
             receiver.cancelRadio(adapter);
             android.util.Log.i("iDroidBluetooth", "Classic inquiry: received=" + receiver.received
-                    + " sent=" + receiver.sent);
+                    + " sent=" + receiver.sent + " otherTransport=" + receiver.otherTransport
+                    + " invalidSignal=" + receiver.invalidSignal + " incomplete=" + receiver.incomplete
+                    + " invalidRecord=" + receiver.invalidRecord + " errors=" + receiver.errors);
         }
     }
 
@@ -193,10 +195,13 @@ final class BluetoothInquiry extends BroadcastReceiver {
                 int type = intent.getIntExtra(BluetoothDevice.EXTRA_DISCOVERY_RESULT_TYPE,
                         BluetoothDevice.DEVICE_TYPE_UNKNOWN);
                 if (type == BluetoothDevice.DEVICE_TYPE_UNKNOWN) type = device.getType();
-                if (type != BluetoothDevice.DEVICE_TYPE_CLASSIC && type != BluetoothDevice.DEVICE_TYPE_DUAL) return;
+                if (type != BluetoothDevice.DEVICE_TYPE_CLASSIC && type != BluetoothDevice.DEVICE_TYPE_DUAL) {
+                    otherTransport++;
+                    return;
+                }
                 // Unlike LE advertising, Classic Inquiry has no RSSI-unknown value.
                 int signal = intent.getShortExtra(BluetoothDevice.EXTRA_RSSI, Short.MIN_VALUE);
-                if (signal < -127 || signal > 20) return;
+                if (signal < -127 || signal > 20) { invalidSignal++; return; }
                 if (!found.containsKey(device) && found.size() < 255) found.put(device, signal);
             }
             // Late name/class updates may complete a sighting in this session.
@@ -207,16 +212,18 @@ final class BluetoothInquiry extends BroadcastReceiver {
             if (name == null) name = device.getName();
             BluetoothClass cls = intent.getParcelableExtra(BluetoothDevice.EXTRA_CLASS);
             if (cls == null) cls = device.getBluetoothClass();
-            if (cls == null || name == null) return;
+            if (cls == null || name == null) { incomplete++; return; }
             byte[] packet = BluetoothDiscovery.accessory(MacAddress.fromString(device.getAddress()).toByteArray(),
                     deviceClass(cls), rssi, name);
-            if (packet != null && !stopped && Os.write(fd, packet, 0, packet.length) == packet.length) {
+            if (packet == null) { invalidRecord++; return; }
+            if (!stopped && Os.write(fd, packet, 0, packet.length) == packet.length) {
                 found.put(device, null);
                 sent++;
                 audio.report(packet, device, SystemClock.elapsedRealtime());
             }
         } catch (ErrnoException | IOException | RuntimeException ignored) {
             // Permission revoked, late callback or full socket. Never log the device.
+            errors++;
         }
     }
 }
