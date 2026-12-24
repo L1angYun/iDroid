@@ -5,7 +5,9 @@ on:
     paths:
       - 'guest/panel/Nfc*'
       - 'guest/share/**'
+      - 'kernel/panel_clients.h'
       - 'scripts/build-installer.sh'
+      - 'tests/host/nfcclienttest.cpp'
       - 'tests/host/nfcframetest.c'
       - '.github/workflows/nfc.yml'
   workflow_dispatch:
@@ -14,8 +16,19 @@ permissions:
   contents: read
 
 jobs:
+  callers:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check NFC app paths and entitlements
+        run: |
+          c++ -std=gnu++20 -Wall -Wextra -Werror tests/host/nfcclienttest.cpp -o "$RUNNER_TEMP/nfcclient"
+          "$RUNNER_TEMP/nfcclient"
   ndef:
-    runs-on: macos-latest
+    runs-on: macos-26
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
