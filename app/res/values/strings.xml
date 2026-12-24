@@ -329,12 +329,8 @@
     <string name="settings_refresh_60_detail">60 Hz: steadier motion and less battery use</string>
     <string name="settings_refresh_30">30 Hz (low-end devices)</string>
     <string name="settings_refresh_30_detail">30 Hz: the least work for a slow processor</string>
-    <string name="settings_phone_timing">High refresh rate compatibility (experimental)</string>
-    <string name="settings_phone_timing_off">Off</string>
-    <string name="settings_phone_timing_mode">Display timing only</string>
-    <string name="settings_phone_timing_step">Refresh step only</string>
-    <string name="settings_phone_timing_both">Display timing and refresh step</string>
-    <string name="settings_phone_timing_help">If iOS stays at 60 Hz on a faster screen, try changing the display information it receives. Applies at the next iPhone boot with GPU rendering above 60 Hz. This does not raise the refresh rate limit.</string>
+    <string name="settings_phone_timing">120 Hz compatibility (experimental)</string>
+    <string name="settings_phone_timing_help">Adjust the iPhone 16 Pro animation clock when using GPU rendering at 120 Hz. Restart iOS to apply. Higher frame rates may increase heat and battery use.</string>
     <string name="settings_gpu_driver">GPU Driver</string>
     <string name="settings_gpu_driver_auto">Auto</string>
     <string name="settings_gpu_driver_turnip">Turnip</string>

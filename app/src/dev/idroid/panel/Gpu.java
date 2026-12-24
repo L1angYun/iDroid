@@ -837,45 +837,20 @@ final class Gpu {
         if (allowed >= 10) {
             int hz = Math.round(allowed);
             Collections.addAll(o, "--refresh", String.valueOf(hz));
-            // Use the effective probe: APPS alone still composites on the CPU.
-            if (device == Device.PHONE && hz > 60 && (probe == Probe.YES || probe == Probe.EXPERIMENTAL))
-                PhoneTiming.current(c).addTo(o);
+            // D93 uses two Core Animation ticks per refresh. APPS still
+            // composites on the CPU. Keep all host and panel requests at hz.
+            if (device == Device.PHONE && !a.small && hz == 120 &&
+                    (probe == Probe.YES || probe == Probe.EXPERIMENTAL) &&
+                    c.getSharedPreferences("panel", Context.MODE_PRIVATE)
+                            .getBoolean(PAIRED_CLOCK, DEFAULT_PAIRED_CLOCK) &&
+                    device.profile(c) == Device.PHONE)
+                o.add("--phone-paired-clock");
         }
         return o;
     }
 
-    static final PhoneTiming DEFAULT_PHONE_TIMING = PhoneTiming.OFF;
-
-    /** Optional display properties for the next iPhone boot. The selected refresh rate stays the same. */
-    enum PhoneTiming {
-        OFF(R.string.settings_phone_timing_off),
-        TIMING(R.string.settings_phone_timing_mode),
-        STEP(R.string.settings_phone_timing_step),
-        BOTH(R.string.settings_phone_timing_both);
-
-        private static final String PREF = "phone_timing";
-        final int label;
-
-        PhoneTiming(int label) {
-            this.label = label;
-        }
-
-        static PhoneTiming current(Context c) {
-            String saved = c.getSharedPreferences("panel", Context.MODE_PRIVATE).getString(PREF, null);
-            if (saved == null) return DEFAULT_PHONE_TIMING;
-            try { return valueOf(saved); }
-            catch (IllegalArgumentException e) { return OFF; }
-        }
-
-        void save(Context c) {
-            c.getSharedPreferences("panel", Context.MODE_PRIVATE).edit().putString(PREF, name()).apply();
-        }
-
-        void addTo(List<String> options) {
-            if (this == TIMING || this == BOTH) options.add("--phone-timing");
-            if (this == STEP || this == BOTH) options.add("--phone-refresh-step");
-        }
-    }
+    static final String PAIRED_CLOCK = "paired_clock";
+    static final boolean DEFAULT_PAIRED_CLOCK = false;
 
     /**
      * The refresh rate Settings gives iOS from the next boot: as fast as the screen allows, or
