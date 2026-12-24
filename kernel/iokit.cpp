@@ -6514,13 +6514,14 @@ bool serve(Kobj kind, const Request& rq, ReplySpec& out) {
           // Where it names events (its 5 slots of them: the value to wait for at 0x50 and
           // the value to signal at 0x78, 8 bytes each; the two events' ports at 0x2a8 and
           // 0x2bc, 4 bytes each), the swap is shown once those it waits on are there.
-          // On tvOS 24K312 and macOS 27.3 (sz >= 0x830), swap id / layer ids / rects / active_mask / event ports
+          // On tvOS 24K312, macOS 27.3 and iOS 24C101 (sz >= 0x830), swap id / layer ids / rects / active_mask / event ports
           // are shifted by +0x40 relative to 27.2.1 (sz < 0x830).
           const size_t delta = (identity::tv() || inband.size() >= 0x830) ? 0x40 : 0;
           // Before them the swap's timestamps, 8 bytes each from 0, as the framework's
           // IOMobileFramebufferSwapSetTimestamps leaves them by their type (1 first): mach
           // continuous times. The first is the presentation time the compositor asks for
-          // (measured in the 27.2.1 layout; none is taken from the shifted one).
+          // on 27.2.1 and D93AP 24C101. On the latter the layer ids moved,
+          // but the requested presentation time remains at offset zero.
           uint32_t ids[5];
           memcpy(ids, inband.data() + 0x98 + delta, sizeof ids);
           uint64_t stamps[7];
@@ -6551,7 +6552,9 @@ bool serve(Kobj kind, const Request& rq, ReplySpec& out) {
           const bool cursor_only = active_mask == kCursorLayer;
           Swap swap;
           swap.id = ids[0];
-          swap.requested = delta ? 0 : stamps[0];
+          const bool d93 = identity::phone() && !strcmp(identity::get().board, "D93AP") &&
+                           !strcmp(identity::get().os_build, "24C101");
+          swap.requested = !delta || d93 ? stamps[0] : 0;
           for (int l = 1; !cursor_only && l <= 4 && !swap.surface; ++l) {
             if (!ids[l]) continue;
             if (mac && l == 2) continue;
