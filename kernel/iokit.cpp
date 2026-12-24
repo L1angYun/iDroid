@@ -2589,11 +2589,12 @@ void frame_info_tell(uint32_t swap, uint64_t glass_ns, uint64_t lead_ns, uint64_
   if (f.mask & kFramePresentation) words[0] |= kFramePresentation, words[n++] = when;
   if ((f.mask & kFrameRequested) && requested) words[0] |= kFrameRequested, words[n++] = requested;
   if (log_on(Log::kFrames))
-    logf("frame info: swap %u on the glass %lld us ago (lead %llu us, measured %llu), asked for %lld us after",
+    logf("frame info: swap %u on the glass %lld us ago (lead %llu us, measured %llu), asked for %lld us after; glass_ns=%llu",
          swap, (long long)(now - when) * 1000000 / (long long)commpage::kFrequency,
          (unsigned long long)(!glass_ns ? 0 : g_glass_lead_us >= 0 ? g_glass_lead_us : f.phase.lead(f.lead_ns) / 1000),
          (unsigned long long)lead_ns / 1000,
-         requested ? ((long long)requested - (long long)when) * 1000000 / (long long)commpage::kFrequency : 0);
+         requested ? ((long long)requested - (long long)when) * 1000000 / (long long)commpage::kFrequency : 0,
+         (unsigned long long)glass_ns);
   data_queue_put(f.queue, kFrameInfoQueueSize, f.notify_port, words, n * 8);
 }
 
@@ -6526,6 +6527,9 @@ bool serve(Kobj kind, const Request& rq, ReplySpec& out) {
           memcpy(ids, inband.data() + 0x98 + delta, sizeof ids);
           uint64_t stamps[7];
           memcpy(stamps, inband.data(), sizeof stamps);
+          const bool d93 = identity::phone() && !strcmp(identity::get().board, "D93AP") &&
+                           !strcmp(identity::get().os_build, "24C101");
+          const uint64_t requested = !delta || d93 ? stamps[0] : 0;
           if (log_on(Log::kFrames)) {
             const long long now = static_cast<long long>(commpage::absolute_time());
             char line[200];
@@ -6538,7 +6542,11 @@ bool serve(Kobj kind, const Request& rq, ReplySpec& out) {
               n = wrote >= kLineCap - n ? kLineCap : n + wrote;
             }
             line[n] = 0;
-            logf("frame info: swap %u given with timestamps (us from now):%s", ids[0], line);
+            // Preserve exact intervals between SwapEnd calls and between CA targets.
+            // Their guest clock has a different origin from Android's glass_ns.
+            logf("frame info: swap %u given with timestamps (us from now):%s; submit_ns=%llu target_ns=%llu",
+                 ids[0], line, (unsigned long long)commpage::ticks_to_ns_saturating(now),
+                 (unsigned long long)commpage::ticks_to_ns_saturating(requested));
           }
           const bool mac = identity::mac();
           constexpr uint32_t kCursorLayer = 1u << 1;
@@ -6552,9 +6560,7 @@ bool serve(Kobj kind, const Request& rq, ReplySpec& out) {
           const bool cursor_only = active_mask == kCursorLayer;
           Swap swap;
           swap.id = ids[0];
-          const bool d93 = identity::phone() && !strcmp(identity::get().board, "D93AP") &&
-                           !strcmp(identity::get().os_build, "24C101");
-          swap.requested = !delta || d93 ? stamps[0] : 0;
+          swap.requested = requested;
           for (int l = 1; !cursor_only && l <= 4 && !swap.surface; ++l) {
             if (!ids[l]) continue;
             if (mac && l == 2) continue;
