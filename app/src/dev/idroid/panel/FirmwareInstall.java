@@ -20,7 +20,7 @@ import java.io.InputStreamReader;
 
 /**
  * The downloaded firmware made into the root iOS boots: libfwprep.so (tools/fwprep, a
- * program named as a library like ikernel) decrypts the two images as it reads them,
+ * program named as a library like ikernel) decrypts the images as it reads them,
  * unpacks them, prepares the shared cache, writes the IOKit registry and makes the Data
  * volume, in files/root.new; that becomes files/root when it is all there. An install
  * that stops part way starts over. Run by DownloadService after the download.

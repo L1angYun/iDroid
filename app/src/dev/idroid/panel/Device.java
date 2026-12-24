@@ -25,11 +25,12 @@ enum Device {
             new String[] {
                     "Firmware/all_flash/DeviceTree.v64ap.im4p",
                     "141-82350-115.dmg",
+                    "141-81857-115.dmg.aea",
                     "141-80755-113.dmg.aea",
                     "141-81742-106.dmg.aea"
             },
             // Unpacked sizes are in fwprep: 69144 for the tree and 16777216 for the App cryptex.
-            new long[] {69114L, 9162870L, 2483027968L, 9797894144L},
+            new long[] {69114L, 9162870L, 570425344L, 2483027968L, 9797894144L},
             new long[] {17_000_000_000L, 6_500_000_000L, 10_000_000L, 10_000_000L, 300_000_000L},
             55_000_000_000L, 1320f / 2868f, 1320),
     // Metadata for a previous installation in the same slot. Never offered as a second root.

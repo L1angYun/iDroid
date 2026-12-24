@@ -52,8 +52,8 @@ preparation step, compiled both as `libfwprep.so` for the Android app and as a h
 (`build/host/fwprep`) for computer-side scripts:
 
 1. **Firmware download / import (`SetupActivity`, `FirmwareDownload.java`).** The app
-   downloads the IPSW members it needs (the device tree, the System volume, the OS cryptex
-   and the small App cryptex, ~12.29 GB for iPhone19,3) from Apple's CDN via HTTP byte ranges, resumable and verified against
+   downloads the IPSW members it needs (the device tree, the System volume and the OS, App
+   and ExclaveOS cryptexes, ~12.86 GB for iPhone19,3) from Apple's CDN via HTTP byte ranges, resumable and verified against
    the ZIP's CRCs, into `files/firmware/` (or reads them directly from a local IPSW on the
    phone). For the Apple TV, which has no IPSW, it downloads the whole OTA update
    ([tvOS](tvos.md)).

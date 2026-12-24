@@ -46,7 +46,7 @@ Apple's other systems are built on the same kernel, so iDroid runs them too: see
 
 | System | Device | Status | Download | Free storage |
 | --- | --- | --- | --- | --- |
-| **iOS 27.3.1** | iPhone 18 Pro Max | Default in this branch, experimental | 12.29 GB | 55 GB |
+| **iOS 27.3.1** | iPhone 18 Pro Max | Default in this branch, experimental | 12.86 GB | 55 GB |
 | **iOS 27.2.1** | iPhone 14 | Existing installations | 11 GB | 50 GB |
 | **iPadOS 27.2.1** | iPad mini (6th generation) | Supported | 10.5 GB | 50 GB |
 | **macOS 27.2.1** | MacBook Air (M1) | Experimental | 14 GB | 65 GB |
@@ -142,7 +142,7 @@ The in-app setup guide checks your device automatically. See
    - **Check device:** checks processor, kernel, memory, storage, and GPU.
    - **Allow processes:** lifts Android's child-process ("phantom process") limit
      (Developer options on Android 13+, ADB on Android 12) and allows background running.
-   - **Get firmware:** downloads the required firmware (~12.29 GB for iOS, resumable) from
+   - **Get firmware:** downloads the required firmware (~12.86 GB for iOS, resumable) from
      Apple's servers, or lets you pick a firmware file already on your phone.
    - **Prepare:** unpacks and prepares the firmware on the phone (about two minutes).
 3. **Boot.** The first boot of iOS takes a few minutes at the Apple logo, like setting up a
@@ -241,7 +241,7 @@ docker run --rm -it \
 ```
 
 The image contains no Apple firmware: on first start, it downloads the required iOS
-firmware (~12.29 GB for iPhone19,3) from Apple's servers into the `idroid-data` volume and prepares the
+firmware (~12.86 GB for iPhone19,3) from Apple's servers into the `idroid-data` volume and prepares the
 rootfs; subsequent runs reuse that volume. Once booted, open http://127.0.0.1:8080 for the
 interactive web viewer. See [Dockerfile](Dockerfile) and
 [docker-compose.yml](docker-compose.yml) to build locally or mount optional guest

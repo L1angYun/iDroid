@@ -3,7 +3,7 @@
 
 # Symbolizes guest addresses against the firmware's shared cache: scripts/sym.sh ADDR...
 fw="$(dirname "$0")/../work/fw"
-C="$fw/24C101-iPhone19,3/24C101__iPhone19,3/dyld_shared_cache_arm64e"
+C="$fw/24C101-iPhone19,3/24C101__iPhone19,3/dyld_shared_cache_arm64e_x1"
 [ -f "$C" ] || C="$fw/24B156-iPhone14,7/24B156__iPhone14,7/dyld_shared_cache_arm64e"
 status=0
 for a in "$@"; do

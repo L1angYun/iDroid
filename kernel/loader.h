@@ -32,6 +32,8 @@ const char* cache_region_path(const char* name, uint64_t lo, uint64_t hi, uint64
 // The guest directory of the firmware's shared cache (the OS cryptex's, or the System
 // volume's where the firmware has no cryptex).
 const char* shared_cache_dir();
+// CPU subtype of the installed shared cache, independent of a model override.
+int32_t cpu_subtype();
 void map_shared_cache(const char* guest_dir);
 // Resets guest VM and prepares the shared cache for a fresh exec: when this process
 // inherited pristine read-only/RX shared cache mappings, keeps them intact and only

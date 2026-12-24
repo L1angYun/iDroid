@@ -31,6 +31,8 @@ type firmwareSet struct {
 	cryptexSize     uint64
 	appCryptexImage string // "" when the firmware has none (Safari's App cryptex)
 	appCryptexSize  uint64
+	exclaveImage    string // Ap,ExclaveOS, including the camera and microphone indicator assets
+	exclaveSize     uint64
 	deviceTree      string
 	deviceTreeSize  uint64
 	ota             string // the update, where there is no IPSW: the rest but the tree's name is "" and 0
@@ -47,16 +49,23 @@ const (
 // using their compressed sizes. For a local IPSW check their unpacked sizes here.
 var firmwares = map[string]firmwareSet{
 	// iPhone 18 Pro Max, iOS 27.3.1 (24C101). The IPSW includes three board variants.
-	phoneDevice: {14081075862, "141-81742-106.dmg.aea", 9797894144, "141-80755-113.dmg.aea", 2483027968, "141-82350-115.dmg", 16777216, "DeviceTree.v64ap.im4p", 69144, "", 0},
+	phoneDevice: {
+		ipswSize:    14081075862,
+		systemImage: "141-81742-106.dmg.aea", systemSize: 9797894144,
+		cryptexImage: "141-80755-113.dmg.aea", cryptexSize: 2483027968,
+		appCryptexImage: "141-82350-115.dmg", appCryptexSize: 16777216,
+		exclaveImage: "141-81857-115.dmg.aea", exclaveSize: 570425344,
+		deviceTree: "DeviceTree.v64ap.im4p", deviceTreeSize: 69144,
+	},
 	// iPhone 14, iOS 27.2.1 (24B156). Its App cryptex is shared with iPad14,1.
-	phoneModel: {11435790353, "141-10327-223.dmg.aea", 8388608000, "141-09773-235.dmg.aea", 2415919104, "141-08824-252.dmg", 16777216, "DeviceTree.d27ap.im4p", 51568, "", 0},
-	"Watch7,1": {5578255034, "141-08453-168.dmg.aea", 5033164800, "", 0, "", 0, "DeviceTree.n207sap.im4p", 39613, "", 0},
+	phoneModel: {11435790353, "141-10327-223.dmg.aea", 8388608000, "141-09773-235.dmg.aea", 2415919104, "141-08824-252.dmg", 16777216, "", 0, "DeviceTree.d27ap.im4p", 51568, "", 0},
+	"Watch7,1": {5578255034, "141-08453-168.dmg.aea", 5033164800, "", 0, "", 0, "", 0, "DeviceTree.n207sap.im4p", 39613, "", 0},
 	// MacBook Air (M1): macOS 27.2.1 (26B131).
-	macDevice: {25595954706, "141-12228-174.dmg.aea", 11274289152, "141-12293-176.dmg.aea", 2415919104, "141-12233-179.dmg", 54525952, "DeviceTree.j313ap.im4p", 43208, "", 0},
+	macDevice: {25595954706, "141-12228-174.dmg.aea", 11274289152, "141-12293-176.dmg.aea", 2415919104, "141-12233-179.dmg", 54525952, "", 0, "DeviceTree.j313ap.im4p", 43208, "", 0},
 	// iPad mini (6th generation), Wi-Fi: iPadOS 27.2.1 (24B156), laid out as the phone's.
-	"iPad14,1": {11076975641, "141-10472-224.dmg.aea", 8053063680, "141-09336-234.dmg.aea", 2415919104, "141-08824-252.dmg", 16777216, "DeviceTree.j310ap.im4p", 40079, "", 0},
+	"iPad14,1": {11076975641, "141-10472-224.dmg.aea", 8053063680, "141-09336-234.dmg.aea", 2415919104, "141-08824-252.dmg", 16777216, "", 0, "DeviceTree.j310ap.im4p", 40079, "", 0},
 	// HomeView: 27.3 (24V669), laid out as the watch's.
-	"HomeAccessory17,1": {8534079936, "141-74088-081.dmg.aea", 7449083904, "", 0, "", 0, "DeviceTree.j490ap.im4p", 48817, "", 0},
+	"HomeAccessory17,1": {8534079936, "141-74088-081.dmg.aea", 7449083904, "", 0, "", 0, "", 0, "DeviceTree.j490ap.im4p", 48817, "", 0},
 	// Apple TV 4K (3rd generation): tvOS 27.3 (24K312).
 	tvDevice: {
 		deviceTree: "DeviceTree.j255ap.im4p",
@@ -71,6 +80,9 @@ func (f firmwareSet) members() []ipswMember {
 	m := []ipswMember{{deviceTreeDir + f.deviceTree, f.deviceTreeSize, false}}
 	if f.appCryptexImage != "" {
 		m = append(m, ipswMember{f.appCryptexImage, f.appCryptexSize, false})
+	}
+	if f.exclaveImage != "" {
+		m = append(m, ipswMember{f.exclaveImage, f.exclaveSize, true})
 	}
 	if f.cryptexImage != "" {
 		m = append(m, ipswMember{f.cryptexImage, f.cryptexSize, true})
@@ -318,7 +330,25 @@ func install(args []string) error {
 		}
 	}
 
+	// SpringBoard reads its camera and microphone indicators from the ExclaveOS
+	// volume. Preserve both the main assets and their fallback in the firmware's
+	// directory layout. Like App above, this is part of the existing cryptex step.
+	if fw.exclaveImage != "" {
+		im, err = open(fw.exclaveImage)
+		if err != nil {
+			return fmt.Errorf("ExclaveOS cryptex: %w", err)
+		}
+		err = extract(im, "", filepath.Join(*root, "private/preboot/Cryptexes/ExclaveOS"), extractOptions{}, nil)
+		im.Close()
+		if err != nil {
+			return fmt.Errorf("ExclaveOS cryptex: %w", err)
+		}
+	}
+
 	step("cache")
+	if _, err := os.Stat(cacheMain(cacheDir)); err != nil {
+		return fmt.Errorf("shared cache: %w", err)
+	}
 	if err := patchCache(cacheDir); err != nil {
 		return fmt.Errorf("shared cache: %w", err)
 	}
@@ -349,7 +379,7 @@ func install(args []string) error {
 		}
 	}
 	if !*keep && !*local {
-		for _, name := range []string{fw.systemImage, fw.cryptexImage, fw.appCryptexImage, fw.ota} {
+		for _, name := range []string{fw.systemImage, fw.cryptexImage, fw.appCryptexImage, fw.exclaveImage, fw.ota} {
 			if name == "" {
 				continue
 			}

@@ -35,8 +35,8 @@ import java.util.zip.ZipException;
 
 /**
  * The firmware, from Apple's servers: of the IPSW (a zip archive, the phone's 14.1 GB) only
- * the members iDroid uses, read with byte ranges: the System volume's image, the OS cryptex's
- * (the shared cache; a watch has none), the App cryptex and the device tree. Which they are is the Device's. Each goes to files/firmware/NAME.part
+ * the members iDroid uses, read with byte ranges: the System volume, the device tree and
+ * the cryptexes each device needs (OS, App, ExclaveOS). Each goes to files/firmware/NAME.part
  * in chunks of CHUNK bytes, up to the number the user chose at a time (FirmwareConnections;
  * Apple's servers give one connection only so much speed); files/firmware/NAME.part.chunks
  * says how much of each chunk is on the storage, so a download goes on from where it stopped.

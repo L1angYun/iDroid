@@ -78,4 +78,17 @@ static void check_macho_header() {
   printf("Mach-O headers: 1 pread each for executable and dyld, short reads and fat32/64 selection ok\n");
 }
 
-int main() { check_macho_header(); }
+int main() {
+  using namespace idroid::loader;
+  assert(cpu_subtype() == 2);
+  assert(is_subcache_file("dyld_shared_cache_arm64e.01"));
+  assert(!is_subcache_file("dyld_shared_cache_arm64e_x1.01"));
+  g_cache_name = kArm64eX1Cache;
+  assert(cpu_subtype() == 12);
+  assert(is_subcache_file("dyld_shared_cache_arm64e_x1.03.dylddata"));
+  assert(!is_subcache_file("dyld_shared_cache_arm64e_x1"));
+  assert(!is_subcache_file("dyld_shared_cache_arm64e_x1.symbols"));
+  assert(!is_subcache_file("dyld_shared_cache_arm64e.01"));
+  g_cache_name = kArm64eCache;
+  check_macho_header();
+}

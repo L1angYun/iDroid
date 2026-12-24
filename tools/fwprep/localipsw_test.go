@@ -6,8 +6,19 @@ import (
 	"archive/zip"
 	"bytes"
 	"io"
+	"slices"
 	"testing"
 )
+
+func TestPhoneExclaveOS(t *testing.T) {
+	// Ap,ExclaveOS in the V64AP restore manifest, stored for direct reads.
+	want := ipswMember{"141-81857-115.dmg.aea", 570425344, true}
+	for model, fw := range firmwares {
+		if got := slices.Contains(fw.members(), want); got != (model == "iPhone19,3") {
+			t.Errorf("%s includes the V64AP ExclaveOS volume: %v", model, got)
+		}
+	}
+}
 
 func TestLocalIPSW(t *testing.T) {
 	for _, device := range []string{phoneDevice, phoneModel, "Watch7,1", "iPad14,1", macDevice} {

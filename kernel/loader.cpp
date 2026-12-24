@@ -63,6 +63,9 @@ struct WrMap {
 };
 
 char g_cache_dir[256];
+constexpr char kArm64eCache[] = "dyld_shared_cache_arm64e";
+constexpr char kArm64eX1Cache[] = "dyld_shared_cache_arm64e_x1";
+const char* g_cache_name = kArm64eCache;
 
 // The cache's executable mappings, and the regions next to them that hold PACGA stubs
 // (reserve_pacga_regions). Inherited across fork and kept across exec with the cache.
@@ -85,7 +88,7 @@ std::atomic_flag g_pacga_lock = ATOMIC_FLAG_INIT;
 // The cache's main file as the guest names it: in g_cache_dir, wherever that is.
 const char* cache_guest_path() {
   static char p[320];
-  snprintf(p, sizeof p, "%s/dyld_shared_cache_arm64e", g_cache_dir);
+  snprintf(p, sizeof p, "%s/%s", g_cache_dir, g_cache_name);
   return p;
 }
 char g_wr_files[kMaxWrFiles][path::kMax];
@@ -124,9 +127,12 @@ T rd(const uint8_t* p) {
 uint32_t be32(const uint8_t* p) { return (uint32_t(p[0]) << 24) | (uint32_t(p[1]) << 16) | (uint32_t(p[2]) << 8) | p[3]; }
 uint64_t be64(const uint8_t* p) { return (uint64_t(be32(p)) << 32) | be32(p + 4); }
 
-bool is_cache_file(const char* name) {
-  static const char kPrefix[] = "dyld_shared_cache_arm64e";
-  if (strncmp(name, kPrefix, sizeof kPrefix - 1) != 0) return false;
+bool is_subcache_file(const char* name) {
+  // A main cache and its subcaches must all have the same architecture suffix.
+  std::string_view file(name);
+  if (!file.starts_with(g_cache_name)) return false;
+  file.remove_prefix(strlen(g_cache_name));
+  if (file.size() < 2 || file[0] != '.' || file[1] < '0' || file[1] > '9') return false;
   const char* dot = strrchr(name, '.');
   if (!dot) return true;
   return strcmp(dot, ".atlas") != 0 && strcmp(dot, ".symbols") != 0 &&
@@ -281,6 +287,7 @@ void make_dynamic_region(const char* guest_dir) {
 // process's copy of the pages. A word that is neither the patch's nor the original's is
 // another cache: left alone.
 void restore_metal_compositor() {
+  if (g_cache_name == kArm64eX1Cache) return;  // No CPU compositor patches in this cache.
   struct Word { uint64_t addr; uint32_t patched, original; };
   static const Word kWords[] = {
       {0x184301BB4, 0x140DBE09, 0xD503237F},  // AccelServer::renderer: b sw_renderer / pacibsp
@@ -975,6 +982,11 @@ const char* cache_region_path(const char* name, uint64_t lo, uint64_t hi, uint64
   return name;
 }
 
+int32_t cpu_subtype() {
+  // <mach/machine.h>: CPU_SUBTYPE_ARM64E_X1 and CPU_SUBTYPE_ARM64E.
+  return g_cache_name == kArm64eX1Cache ? 12 : 2;
+}
+
 const char* shared_cache_dir() {
   // iOS keeps the cache in the OS cryptex; watchOS keeps it on System; macOS uses System/Library/dyld.
   static const char* const kDirs[] = {
@@ -987,9 +999,14 @@ const char* shared_cache_dir() {
   if (found) return found;
   for (const char* d : kDirs) {
     char guest[path::kMax], host[path::kMax];
-    int glen = snprintf(guest, sizeof guest, "%s/dyld_shared_cache_arm64e", d);
-    if (glen < 0 || static_cast<size_t>(glen) >= sizeof guest) continue;
-    if (path::resolve(guest, true, host) == 0 && access(host, R_OK) == 0) return found = d;
+    for (const char* name : {kArm64eCache, kArm64eX1Cache}) {
+      int glen = snprintf(guest, sizeof guest, "%s/%s", d, name);
+      if (glen < 0 || static_cast<size_t>(glen) >= sizeof guest) continue;
+      if (path::resolve(guest, true, host) == 0 && access(host, R_OK) == 0) {
+        g_cache_name = name;
+        return found = d;
+      }
+    }
   }
   return found = kDirs[0];
 }
@@ -1009,12 +1026,12 @@ void map_shared_cache(const char* guest_dir) {
   DIR* d = opendir(host);
   if (!d) fatal("cache dir %s: %s", host, strerror(errno));
   char main_path[path::kMax];
-  int mlen = snprintf(main_path, sizeof main_path, "%s/dyld_shared_cache_arm64e", host);
+  int mlen = snprintf(main_path, sizeof main_path, "%s/%s", host, g_cache_name);
   if (mlen < 0 || static_cast<size_t>(mlen) >= sizeof main_path) fatal("cache dir %s too long", host);
   map_cache_file(main_path, true);
   if (!g_cache.base) fatal("no shared cache at %s", main_path);
   while (dirent* e = readdir(d)) {
-    if (!is_cache_file(e->d_name) || strcmp(e->d_name, "dyld_shared_cache_arm64e") == 0) continue;
+    if (!is_subcache_file(e->d_name)) continue;
     char p[path::kMax];
     int plen = snprintf(p, sizeof p, "%s/%s", host, e->d_name);
     if (plen < 0 || static_cast<size_t>(plen) >= sizeof p) fatal("cache path %s/%s too long", host, e->d_name);
@@ -1035,7 +1052,7 @@ void map_shared_cache(const char* guest_dir) {
   if (identity::ios()) apply_cache_words(host, "idroid-always");
   g_cache_cpu_apps = needs_cpu_apps();
   if (g_cache_cpu_apps) apply_cache_words(host, "idroid-cpu-apps");
-  if (identity::phone()) set_counter_rate();
+  if (identity::phone() && g_cache_name != kArm64eX1Cache) set_counter_rate();
   std::vector<vm::Range> tsd_text;
   patch_shared_cache_fast_svc(tsd_text);
   make_dynamic_region(guest_dir);

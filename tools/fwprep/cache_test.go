@@ -668,6 +668,34 @@ func TestNewPhoneCacheSkipsLegacyAddresses(t *testing.T) {
 	}
 }
 
+func TestX1CacheFamily(t *testing.T) {
+	old := activePatches
+	defer func() { activePatches = old }()
+	dir := t.TempDir()
+	const main = "dyld_shared_cache_arm64e_x1"
+	for _, name := range []string{main, main + ".01", main + ".02.dylddata", main + ".90.dyldlinkedit"} {
+		if !cacheFileName.MatchString(name) {
+			t.Errorf("skipped %s", name)
+		}
+	}
+	for _, name := range []string{main + ".symbols", main + ".map", main + "_other", main + ".01.a2s"} {
+		if cacheFileName.MatchString(name) {
+			t.Errorf("accepted %s", name)
+		}
+	}
+	path := filepath.Join(dir, main)
+	if err := os.WriteFile(path, make([]byte, 0x200), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if got := cacheMain(dir); got != path {
+		t.Fatalf("x1 cache: got %s, want %s", got, path)
+	}
+	selectCodePatches(dir)
+	if len(activePatches) != 0 {
+		t.Fatal("selected legacy addresses for an x1 cache")
+	}
+}
+
 func macIconRetryFixture(t *testing.T) (string, string, string) {
 	t.Helper()
 	root := t.TempDir()

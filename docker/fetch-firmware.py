@@ -20,6 +20,7 @@ CONTENT_RANGE_RE = re.compile(r"^bytes (\d+)-(\d+)/(\d+|\*)$")
 DEVICES = {
     "iPhone19,3": {
         "name": "iPhone 18 Pro Max (iOS 27.3.1 / 24C101)",
+        "ipsw_size": 14081075862,
         "url": (
             "https://updates.cdn-apple.com/2026FallFCS/"
             "0c005b40-e91c-4d78-a2d3-0f4a00b8c40e/"
@@ -28,6 +29,7 @@ DEVICES = {
         "members": {
             "Firmware/all_flash/DeviceTree.v64ap.im4p": 69114,
             "141-82350-115.dmg": 9162870,
+            "141-81857-115.dmg.aea": 570425344,
             "141-80755-113.dmg.aea": 2483027968,
             "141-81742-106.dmg.aea": 9797894144,
         },
@@ -112,8 +114,10 @@ def http_range(url: str, start: int, end: int | None = None, tail: int | None = 
         return bytes(buf)
 
 
-def parse_zip_plan(url: str, expected_members: dict[str, int]) -> list[dict]:
-    tail = http_range(url, 0, tail=65536)
+def parse_zip_plan(url: str, expected_members: dict[str, int], ipsw_size: int | None = None) -> list[dict]:
+    # Some Apple CDN edges return HTTP 501 for suffix ranges on the V64AP IPSW.
+    tail = (http_range(url, ipsw_size - 65536, ipsw_size - 1) if ipsw_size is not None
+            else http_range(url, 0, tail=65536))
     eocd = tail.rfind(b"PK\x05\x06")
     if eocd < 0 or eocd + 22 > len(tail):
         raise RuntimeError("not a zip archive (EOCD not found)")
@@ -298,7 +302,7 @@ def main() -> int:
     dev = DEVICES[args.device]
     os.makedirs(args.out, exist_ok=True)
     print(f"[fetch] planning firmware download for {dev['name']}...", flush=True)
-    plan = parse_zip_plan(dev["url"], dev["members"])
+    plan = parse_zip_plan(dev["url"], dev["members"], dev.get("ipsw_size"))
     for m in plan:
         fetch_member(dev["url"], args.out, m)
     print("[fetch] all firmware members ready.", flush=True)
