@@ -48,4 +48,21 @@ jobs:
           codesign --verify build/guest-installer/idroid-nfc.dylib
           app=build/guest-installer/share/Payload/Install.app
           codesign --verify --deep "$app"
-          codesign -d --entitlements - "$app" | plutil -p - | grep -F com.apple.developer.nfc.readersession.formats
+      - name: Verify the signed assistant can request NDEF reads
+        run: |
+          app=build/guest-installer/share/Payload/Install.app
+          codesign --display --entitlements - --xml "$app" > "$RUNNER_TEMP/assistant.plist"
+          plutil -convert xml1 -o "$RUNNER_TEMP/info.plist" "$app/Info.plist"
+          python3 - "$RUNNER_TEMP/info.plist" "$RUNNER_TEMP/assistant.plist" <<'PY'
+          import plistlib
+          import sys
+          from pathlib import Path
+
+          info, entitlements = (plistlib.loads(Path(p).read_bytes(), fmt=plistlib.FMT_XML) for p in sys.argv[1:])
+          if entitlements.get("application-identifier") != info["CFBundleIdentifier"]:
+              sys.exit("Signed identifier does not match the assistant bundle")
+          if "TAG" not in entitlements.get("com.apple.developer.nfc.readersession.formats", []):
+              sys.exit("Signed assistant lacks the NFC reader entitlement")
+          if not info.get("NFCReaderUsageDescription", "").strip():
+              sys.exit("Missing NFC usage description")
+          PY
