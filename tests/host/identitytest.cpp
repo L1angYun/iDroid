@@ -41,7 +41,7 @@ using namespace idroid;
 static int failures;
 
 // PhoneDisplay.WIDTHS, in app/src/dev/idroid/panel/PhoneDisplay.java.
-static const int kWidths[] = {320, 346, 360, 390, 406, 460, 520};
+static const int kWidths[] = {320, 346, 360, 390, 406, 440, 460, 520};
 
 // The mode PhoneDisplay makes for these points and scale on a panel of shortSide x longSide
 // (0 x 0: no panel known), as its constructor works it out.
@@ -50,7 +50,7 @@ static std::string phone_display(int points, int scale, int shortSide, int longS
   float ratio = shortSide > 0 ? static_cast<float>(longSide) / shortSide : 0;
   if (fillTall && ratio > 21.0f / 9) ratio = std::fmin(ratio, 5.0f / 2);
   else if (ratio < 844.0f / 390 || ratio > 21.0f / 9) ratio = 844.0f / 390;
-  int height = 2 * static_cast<int>(std::lround(points * ratio / 2)) * scale;
+  int height = points == 440 ? 956 * scale : 2 * static_cast<int>(std::lround(points * ratio / 2)) * scale;
   char spec[32];
   snprintf(spec, sizeof spec, "%dx%d@%d", points * scale, height, scale);
   return spec;
@@ -220,7 +220,18 @@ int main() {
     ++failures;
   }
 
+  // The iPhone 18 Pro Max has 440 x 956 points at either backing scale.
+  for (int scale : {2, 3}) {
+    if (!identity::configure_display(phone_display(440, scale, 1080, 2400).c_str()) ||
+        identity::get().panel_width != 440u * scale || identity::get().panel_height != 956u * scale ||
+        identity::get().panel_ppi != (scale == 3 ? 460u : 307u)) {
+      fprintf(stderr, "FAIL iPhone 18 Pro Max panel at %dx\n", scale);
+      ++failures;
+    }
+  }
+
   // What PhoneDisplay never makes.
+  expect("1320x2856@3", false);   // the 440 pt preset is fixed
   expect("1080x2340@4", false);   // no 4x
   expect("1083x2340@3", false);   // not a width it offers
   expect("1110x2406@3", false);   // 370 pt: not offered

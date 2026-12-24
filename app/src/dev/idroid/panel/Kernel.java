@@ -201,14 +201,15 @@ final class Kernel {
         File root = new File(home, "root");
         android.content.SharedPreferences panelPrefs = c.getSharedPreferences("panel", Context.MODE_PRIVATE);
         boolean camera = device != Device.PHONE || !safe && panelPrefs.getBoolean(CameraLink.ENABLED, true);
+        Device profile = device.profile(c);
         boolean sileoSetting = !safe && device == Device.PHONE
-                && panelPrefs.getBoolean(SileoBootstrap.ENABLED + device.model, false);
+                && panelPrefs.getBoolean(SileoBootstrap.ENABLED + profile.model, false);
         PhoneDisplay display = null, lighter = null;
         String macPanelSpec = null;
         if (device == Device.PHONE) {
             android.content.SharedPreferences prefs = c.getSharedPreferences(PhoneDisplay.PREFS, Context.MODE_PRIVATE);
             int quality = prefs.getInt(PhoneDisplay.SCALE, 3);
-            int points = prefs.getInt(PhoneDisplay.WIDTH, 390);
+            int points = prefs.getInt(PhoneDisplay.WIDTH, profile.panelWidth / 3);
             try {
                 display = Device.phoneDisplay(c, points, quality).effective(extra);
                 // Drawn on the CPU, every pixel is the processor's to draw and the link's to
@@ -260,7 +261,7 @@ final class Kernel {
         boolean enableIap = regularPhone && (wirelessIap || displayReady);
         if (enableIap) cmd.add(displayReady ? "--carplay" : "--carplay-bluetooth");
         boolean sileo = sileoSetting && SileoBootstrap.isInstalled(root);
-        boolean tweaks = sileo && panelPrefs.getBoolean(SileoBootstrap.TWEAKS_ENABLED + device.model, false);
+        boolean tweaks = sileo && panelPrefs.getBoolean(SileoBootstrap.TWEAKS_ENABLED + profile.model, false);
         if (sileo && !extra.contains("--sileo")) cmd.add("--sileo");
         if (tweaks && !extra.contains("--tweaks")) cmd.add("--tweaks");
         if (device == Device.MAC) {
@@ -329,7 +330,7 @@ final class Kernel {
             cmd.add("--serial");
             cmd.add(customSerial);
         }
-        String repairKey = IconCache.REBUILD + device.model;
+        String repairKey = IconCache.REBUILD + profile.model;
         boolean repair = IconCache.eligible(device.ios(), program, gpu, extra)
                 && panelPrefs.getBoolean(repairKey, false);
         if (repair) {

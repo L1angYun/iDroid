@@ -71,6 +71,9 @@ func TestWriteIdentityDevices(t *testing.T) {
 		model, board, target string
 		want                 []string
 	}{
+		{"iPhone19,3", "V64AP", "V64", []string{
+			"panel_width=1320", "panel_height=2868", "panel_ppi=460",
+		}},
 		{"Watch7,5", "Watch7,5", "Watch7,5", []string{
 			"hostname=Apple-Watch",
 			"panel_width=410", "panel_height=502", "panel_ppi=338",

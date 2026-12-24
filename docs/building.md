@@ -50,7 +50,7 @@ scripts/build-airplay.sh    # AirPlay HEVC + CarPlay ftvc encoder -> build/guest
 scripts/build-audio.sh      # the speaker's driver      -> build/guest-audio
 scripts/build-gamepad.sh    # controller feedback      -> build/guest-gamepad
 scripts/build-dns.sh        # DNS for Network.framework -> build/guest-dns
-scripts/build-installer.sh  # IPA installer, Maps/share/sensors and Mac input agent -> build/guest-installer
+scripts/build-installer.sh  # IPA installer, Maps/share/sensors, NFC and Mac input agent -> build/guest-installer
 scripts/build-location.sh   # the location daemon       -> build/guest-location
 scripts/build-cellular.sh   # the mobile signal daemon  -> build/guest-cellular
 scripts/build-apk.sh        # the Android app           -> build/apk/idroid.apk
@@ -92,7 +92,8 @@ What `scripts/demo.sh` does:
   build is debuggable, so `run-as` can write there): copies the System volume from
   `/data/local/tmp/idroid/root` and creates a fresh Data volume from
   `work/rootfs/private/var`.
-- On every run, regenerates the IOKit registry from `work/fw/dt/d27ap.dtree` and brings Data
+- On every run, regenerates the IOKit registry from `work/fw/dt/v64ap.dtree`
+  (`d27ap.dtree` for an existing 24B156 install) and brings Data
   volume preparation (`fwprep data`) up to date.
 - Lifts Android's child-process ("phantom process") limit with `device_config` (this is a
   device-wide setting and persists).
@@ -107,14 +108,14 @@ Marker files in the app's `files/` directory (useful during development):
 
 ## Host-side firmware files (`work/`)
 
-Some host scripts expect the firmware (`iOS 27.2.1` / `24B156` for `iPhone14,7`) under the
+Some host scripts expect the firmware (`iOS 27.3.1` / `24C101` for `iPhone19,3`) under the
 git-ignored `work/` directory:
 
 | Path | What | Used by |
 | --- | --- | --- |
-| `work/fw/24B156-iPhone14,7/…/dyld_shared_cache_arm64e*` | The shared cache as shipped in the IPSW | `scripts/sym.sh` |
-| `work/cache/24B156/` | The prepared shared cache: `build/host/fwprep cache -from CACHE_DIR work/cache/24B156` (build host `fwprep` via `scripts/build-fwprep.sh host`) | `fwprep cache -patch-only` |
-| `work/fw/dt/d27ap.dtree` | The phone's device tree | `scripts/boot.sh`, `scripts/demo.sh` |
+| `work/fw/24C101-iPhone19,3/…/dyld_shared_cache_arm64e*` | The shared cache as shipped in the IPSW | `scripts/sym.sh` |
+| `work/cache/24C101/` | The prepared shared cache: `build/host/fwprep cache -from CACHE_DIR work/cache/24C101` (build host `fwprep` via `scripts/build-fwprep.sh host`) | `fwprep cache -patch-only` |
+| `work/fw/dt/v64ap.dtree` | The phone's device tree | `scripts/boot.sh`, `scripts/demo.sh` |
 | `work/rootfs/` | The unpacked root filesystem | `scripts/demo.sh` (when staging a root) |
 
 ### Inspecting IPSW images with `fwprep`

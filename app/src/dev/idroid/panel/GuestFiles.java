@@ -82,7 +82,8 @@ final class GuestFiles {
         }
         if (device == Device.PHONE) cellular(c, root);
         copyCached(c, "assets/gamepad/", new File(root, "System/Library/HIDPlugins/ServiceFilters"));
-        appCryptex(c, root, device);
+        Device profile = device.profile(c);
+        appCryptex(c, root, profile);
         // With the launch daemons of the bootstrap's packages where that setting is on: a
         // boot without it (off, or a safe boot) runs none of them.
         boolean jobsReady = daemonJobs(c, root, enableSileo && SileoBootstrap.isInstalled(root),
@@ -100,7 +101,7 @@ final class GuestFiles {
         try {
             File fwprep = new File(c.getApplicationInfo().nativeLibraryDir, "libfwprep.so");
             SileoBootstrap.installOrRefresh(enableSileo ? SileoDownload.archive(fwprep, downloads) : null,
-                    root, enableSileo, GuestFiles::setGuestMode);
+                    root, enableSileo, GuestFiles::setGuestMode, profile.version);
             if (SileoBootstrap.isInstalled(root)) SileoDownload.clear(downloads);
         } catch (IOException e) {
             Log.w(TAG, "cannot prepare rootless bootstrap", e);
@@ -418,7 +419,7 @@ final class GuestFiles {
     private static void registry(Context c, File root) {
         File fwprep = new File(c.getApplicationInfo().nativeLibraryDir, "libfwprep.so");
         if (!fwprep.exists()) return;
-        File tree = new File(FirmwareDownload.dir(c), Device.current(c).deviceTree());
+        File tree = new File(FirmwareDownload.dir(c), Device.current(c).profile(c).deviceTree());
         java.util.List<String> cmd = new java.util.ArrayList<>(
                 Arrays.asList(fwprep.getPath(), "registry", "-root", root.getPath()));
         if (tree.exists()) cmd.add(tree.getPath());

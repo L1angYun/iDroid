@@ -22,6 +22,9 @@ type cameraLens struct {
 // The phone's capture profile (board D27). The guest provider reads this path on every device.
 const cameraProfile = "System/Library/PrivateFrameworks/CMCapture.framework/D27/AVCaptureSession.plist"
 
+// The iPhone 18 Pro Max's own profile, also copied to the provider's D27 path.
+const proMaxCameraProfile = "System/Library/PrivateFrameworks/CMCapture.framework/V64/AVCaptureSession.plist"
+
 // The iPad's (iPad14,1, board J310), which CMCapture itself reads there.
 const padCameraProfile = "System/Library/PrivateFrameworks/CMCapture.framework/J310/AVCaptureSession.plist"
 
@@ -78,10 +81,14 @@ func cameraCmd(args []string) error {
 		}
 	}
 	root := args[0]
-	// An iPad root has its own board's profile (and, after this, our D27 copy of it).
-	path := filepath.Join(root, padCameraProfile)
-	if _, err := os.Stat(path); os.IsNotExist(err) {
-		path = filepath.Join(root, cameraProfile)
+	// Prefer the board's profile, even after an earlier boot made a D27 copy.
+	path := filepath.Join(root, cameraProfile)
+	for _, board := range []string{proMaxCameraProfile, padCameraProfile} {
+		candidate := filepath.Join(root, board)
+		if _, err := os.Stat(candidate); !os.IsNotExist(err) {
+			path = candidate
+			break
+		}
 	}
 	original := path + ".idroid-original"
 	source, err := os.ReadFile(original)

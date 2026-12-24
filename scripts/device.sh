@@ -95,6 +95,33 @@ if [ "${IDROID_TARGET:-shell}" = local ]; then
   }
 fi
 
+# Developer boots rebuild the registry with the staged system's version and matched
+# device tree. The original iPhone 14 is the only model with no identity file.
+install_phone_registry() (
+  set -e
+  root=build/registry
+  rm -rf build/registry
+  version=System/Library/CoreServices/SystemVersion.plist
+  mkdir -p "$root/$(dirname "$version")"
+  adb exec-out $AS cat "$D/root/$version" > "$root/$version"
+  if grep -aq 24C101 "$root/$version"; then
+    tree=work/fw/dt/v64ap.dtree
+  elif grep -aq 24B156 "$root/$version"; then
+    tree=work/fw/dt/d27ap.dtree
+  else
+    echo "Unknown staged iOS build in $D/root/$version" >&2
+    exit 1
+  fi
+  build/host/fwprep registry -root "$root" "$tree"
+  cache=System/Library/Caches/idroid
+  dsh "mkdir -p $D/root/$cache"
+  for f in registry.bin registry.version DeviceTree identity; do
+    if [ -f "$root/$cache/$f" ]; then
+      dpush "$root/$cache/$f" "$D/root/$cache/$f"
+    fi
+  done
+)
+
 # Scans ikernel CLI options up to the guest executable and sets:
 #   IDROID_ISLAND_FILL     "1" when the last --dynamic-island is "always", else ""
 #   IDROID_ISLAND_SCRATCH  "1" when --scratch is given (leave shared root plist alone)

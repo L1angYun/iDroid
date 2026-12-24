@@ -651,6 +651,23 @@ func TestPhonePatchesAreTheIPhonesAlone(t *testing.T) {
 	}
 }
 
+func TestNewPhoneCacheSkipsLegacyAddresses(t *testing.T) {
+	old := activePatches
+	defer func() { activePatches = old }()
+	dir := t.TempDir()
+	header := make([]byte, 0x170)
+	copy(header, "dyld_v1  arm64e")
+	le.PutUint32(header[0xd8:], 2)
+	le.PutUint32(header[0x16c:], 27<<16|3<<8|1)
+	if err := os.WriteFile(filepath.Join(dir, "dyld_shared_cache_arm64e"), header, 0644); err != nil {
+		t.Fatal(err)
+	}
+	selectCodePatches(dir)
+	if len(activePatches) != 0 {
+		t.Fatalf("iOS 27.3.1 selected %d legacy patches", len(activePatches))
+	}
+}
+
 func macIconRetryFixture(t *testing.T) (string, string, string) {
 	t.Helper()
 	root := t.TempDir()

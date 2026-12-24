@@ -240,19 +240,24 @@ func TestCameraUltraWideWithoutPresets(t *testing.T) {
 	}
 }
 
-// An iPad's firmware: its profile is J310's, its front camera the ultra wide one, and the
-// provider still reads the D27 path.
-func TestCameraPadProfile(t *testing.T) {
+// Both newer boards need a copy at D27 for the guest provider, including on a second boot.
+func TestCameraBoardProfile(t *testing.T) {
+	for _, profile := range []string{padCameraProfile, proMaxCameraProfile} {
+		t.Run(profile, func(t *testing.T) { testCameraBoardProfile(t, profile) })
+	}
+}
+
+func testCameraBoardProfile(t *testing.T, boardProfile string) {
 	root := t.TempDir()
-	pad := filepath.Join(root, padCameraProfile)
-	if err := os.MkdirAll(filepath.Dir(pad), 0755); err != nil {
+	board := filepath.Join(root, boardProfile)
+	if err := os.MkdirAll(filepath.Dir(board), 0755); err != nil {
 		t.Fatal(err)
 	}
 	var devices []any
 	for _, name := range []string{"Back Camera", "Front Ultra Wide Camera", "Front Virtual Camera"} {
 		devices = append(devices, map[string]any{"uniqueName": name, "MultiStream": map[string]any{"AVCaptureSessionPresets": map[string]any{"Common": map[string]any{}, "Photo": map[string]any{}}}})
 	}
-	if err := writePlist(pad, map[string]any{"AVCaptureDevices": devices}); err != nil {
+	if err := writePlist(board, map[string]any{"AVCaptureDevices": devices}); err != nil {
 		t.Fatal(err)
 	}
 	tree := filepath.Join(t.TempDir(), "DeviceTree")
@@ -274,16 +279,16 @@ func TestCameraPadProfile(t *testing.T) {
 		if err := cameraCmd([]string{root, module, caps}); err != nil {
 			t.Fatal(err)
 		}
-		want, err := os.ReadFile(pad)
+		want, err := os.ReadFile(board)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if _, err := os.Stat(filepath.Join(root, "private/var/mobile/Library/Preferences/com.apple.act.plist")); !os.IsNotExist(err) {
-			t.Fatal("phone panorama default applied to iPad")
+			t.Fatal("D27 panorama default applied to another board")
 		}
 		got, err := os.ReadFile(filepath.Join(root, cameraProfile))
 		if err != nil || !bytes.Equal(got, want) {
-			t.Fatalf("boot %d: the provider's copy differs from the iPad's profile (%v)", boot, err)
+			t.Fatalf("boot %d: the provider's copy differs from the board's profile (%v)", boot, err)
 		}
 		var profile map[string]any
 		if _, err := plist.Unmarshal(got, &profile); err != nil {

@@ -314,7 +314,7 @@ public final class SileoBootstrapTest {
             check(!SileoBootstrap.isInstalled(root), "partial bootstrap is not ready");
             SileoBootstrap.installOrRefresh(apk1, root, false, recorder);
             check(!SileoBootstrap.isInstalled(root), "disabled boot must not complete extraction");
-            SileoBootstrap.installOrRefresh(apk1, root, true, recorder);
+            SileoBootstrap.installOrRefresh(apk1, root, true, recorder, "27.3.1");
             check(new File(root, "private/var/jb/Applications/Sileo.app/Sileo").isFile(), "retried extraction");
 
             // An archive fwprep did not write whole (close fails) leaves nothing installed.
@@ -349,6 +349,9 @@ public final class SileoBootstrapTest {
                     StandardCharsets.UTF_8);
             check(status.contains("Version: 99:1.2.0-idroid\n\nPackage: dpkg\n"),
                     "missing blank line between launchctl and dpkg repaired");
+            check(status.contains("Version: 27.3.1\nDescription: Virtual iOS firmware version package")
+                    && status.contains("Version: 27.3.1\nDescription: Virtual iOS operating system package"),
+                    "virtual packages use the installed version");
             check(status.contains("\n\nPackage: libkrw0-plugin\n"),
                     "virtual package stanzas blank-line separated");
             check("pkgclient-v1".equals(new String(

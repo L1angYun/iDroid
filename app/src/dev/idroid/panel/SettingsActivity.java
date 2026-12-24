@@ -95,7 +95,7 @@ public final class SettingsActivity extends Activity {
     private android.content.SharedPreferences panelPrefs;
     private final android.content.SharedPreferences.OnSharedPreferenceChangeListener panelPrefListener =
             (prefs, key) -> {
-                if (rebuildIcons != null && (IconCache.REBUILD + Device.current(this).model).equals(key)
+                if (rebuildIcons != null && (IconCache.REBUILD + Device.current(this).profile(this).model).equals(key)
                         && rebuildIcons.isChecked() != prefs.getBoolean(key, false)) render();
                 if (MacTouchMode.changed(key)) refreshMacTouchIfVisible();
                 // The iPad's Panel zoom can change from the panel's own zoom button: keep the
@@ -172,7 +172,7 @@ public final class SettingsActivity extends Activity {
             return;
         }
         if (rebuildIcons != null && rebuildIcons.isChecked() != panelPrefs.getBoolean(
-                IconCache.REBUILD + Device.current(this).model, false)) render();
+                IconCache.REBUILD + Device.current(this).profile(this).model, false)) render();
         if (resumedOnce && page == Page.HARDWARE && Device.current(this) == Device.PHONE
                 && (micEnabled != MicLink.enabled(this) || cellularGranted != CellularLink.granted(this))) render();
         // The preference listener is unregistered on stop: a routing changed from the panel
@@ -581,12 +581,13 @@ public final class SettingsActivity extends Activity {
         addHomeSearch();
         buildSearchIndex();
         Device current = Device.current(this);
+        Device profile = current.profile(this);
         // v0.1 minimalist category rows: monochrome icons on a flat card; red only for shutdown.
         final int neutral = ui.textSecondary, destructive = ui.error;
         LinearLayout g = group(null);
         ui.leadingRow(g, R.drawable.ic_ui_home_device, neutral,
                 getString(R.string.settings_device),
-                current.name + " · " + current.system + " " + current.version, null,
+                profile.name + " · " + profile.system + " " + profile.version, null,
                 v -> go(Page.DEVICE));
         if (current == Device.MAC)
             desktopDetail = ui.leadingRow(g, R.drawable.ic_ui_home_desktop, neutral,
@@ -909,8 +910,9 @@ public final class SettingsActivity extends Activity {
                 "advanced serial download connection 高级 序列号 下载 连接", Page.DEVICE,
                 R.drawable.ic_ui_home_device, grey);
         for (Device d : Device.listed()) {
-            searchIndex.add(new SearchEntry(d.name, pageCategory(Page.DEVICE),
-                    d.system + " " + d.version, "device system 系统 设备 切换 " + d.name + " " + d.system,
+            Device profile = d.profile(this);
+            searchIndex.add(new SearchEntry(profile.name, pageCategory(Page.DEVICE),
+                    d.system + " " + profile.version, "device system 系统 设备 切换 " + profile.name + " " + d.system,
                     Page.DEVICE, R.drawable.ic_ui_home_device, grey));
         }
         if (phone && current.installed(this)) {
@@ -934,7 +936,7 @@ public final class SettingsActivity extends Activity {
                     || SileoDownload.ready(SileoDownload.dir(home));
             android.content.SharedPreferences prefs = getSharedPreferences("panel", MODE_PRIVATE);
             boolean sileoOn = sileoThere
-                    && prefs.getBoolean(SileoBootstrap.ENABLED + current.model, false);
+                    && prefs.getBoolean(SileoBootstrap.ENABLED + current.profile(this).model, false);
             if (sileoOn) {
                 indexSetting(R.string.settings_tweaks,
                         "tweaks injection substrate 插件 注入 越狱", Page.DEVICE,
@@ -1426,8 +1428,9 @@ public final class SettingsActivity extends Activity {
         LinearLayout g = group(null);
         for (Device d : Device.listed()) {
             boolean now = d == current;
-            String detail = d.system + " " + d.version + (now ? " · " + getString(R.string.settings_device_current) : "");
-            row(g, d.name, detail, v -> { if (!now) switchTo(d); });
+            Device profile = d.profile(this);
+            String detail = d.system + " " + profile.version + (now ? " · " + getString(R.string.settings_device_current) : "");
+            row(g, profile.name, detail, v -> { if (!now) switchTo(d); });
         }
         if ((current == Device.PHONE && current.installed(this)) || current == Device.WATCH) g = group(null);
         if (current == Device.PHONE && current.installed(this))
@@ -1454,13 +1457,13 @@ public final class SettingsActivity extends Activity {
                 v -> FirmwareConnectionChooser.show(this, ui, this::render));
         if (Device.current(this) == Device.PHONE) {
             android.content.SharedPreferences prefs = getSharedPreferences("panel", MODE_PRIVATE);
-            String key = SileoBootstrap.ENABLED + Device.current(this).model;
+            String key = SileoBootstrap.ENABLED + Device.current(this).profile(this).model;
             java.io.File home = Kernel.home(this);
             // Neither is in the APK: the setting is on once they are installed or downloaded.
             boolean sileoThere = SileoBootstrap.isInstalled(new java.io.File(home, "root"))
                     || SileoDownload.ready(SileoDownload.dir(home));
             boolean sileoOn = sileoThere && prefs.getBoolean(key, false);
-            String tweaksKey = SileoBootstrap.TWEAKS_ENABLED + Device.current(this).model;
+            String tweaksKey = SileoBootstrap.TWEAKS_ENABLED + Device.current(this).profile(this).model;
             boolean tweaksOn = sileoOn && prefs.getBoolean(tweaksKey, false);
             LinearLayout jbGroup = group(null);
             ui.switchRow(jbGroup, getString(R.string.settings_sileo),
@@ -1579,7 +1582,8 @@ public final class SettingsActivity extends Activity {
         LinearLayout g;
         if (Device.current(this) == Device.PHONE) {
             android.content.SharedPreferences prefs = getSharedPreferences(PhoneDisplay.PREFS, MODE_PRIVATE);
-            PhoneDisplay display = Device.phoneDisplay(this, prefs.getInt(PhoneDisplay.WIDTH, 390),
+            int defaultPoints = current.profile(this).panelWidth / 3;
+            PhoneDisplay display = Device.phoneDisplay(this, prefs.getInt(PhoneDisplay.WIDTH, defaultPoints),
                     prefs.getInt(PhoneDisplay.SCALE, 3));
             phoneDisplay = display;
             LinearLayout screen = group(getString(R.string.phone_display));
@@ -1592,7 +1596,7 @@ public final class SettingsActivity extends Activity {
                     prefs.getBoolean(PhoneDisplay.IMMERSIVE, false),
                     (button, checked) -> {
                         prefs.edit().putBoolean(PhoneDisplay.IMMERSIVE, checked).apply();
-                        hint = getString(R.string.phone_next_boot);
+                        hint = getString(R.string.phone_next_boot, defaultPoints);
                         render();
                     });
             // The default is worth knowing only while these still are; a choice just made says what it takes.
@@ -1603,10 +1607,15 @@ public final class SettingsActivity extends Activity {
                     (button, checked) -> prefs.edit().putBoolean(PhoneDisplay.PIXEL_PERFECT, checked).apply());
             android.content.SharedPreferences panelPrefs = getSharedPreferences("panel", MODE_PRIVATE);
             String islandLabel = getString(R.string.settings_dynamic_island);
-            String[] islands = {getString(R.string.settings_dynamic_island_off),
-                    getString(R.string.settings_dynamic_island_activities),
-                    getString(R.string.settings_dynamic_island_always)};
-            String[] islandModes = {"off", "activities", "always"};
+            // A native island has no notch to switch back to (kernel/iokit.cpp).
+            boolean legacy = Device.legacyPhone(this);
+            String activities = getString(R.string.settings_dynamic_island_activities);
+            String always = getString(R.string.settings_dynamic_island_always);
+            String[] islands = legacy
+                    ? new String[]{getString(R.string.settings_dynamic_island_off), activities, always}
+                    : new String[]{activities, always};
+            String[] islandModes = legacy
+                    ? new String[]{"off", "activities", "always"} : new String[]{"activities", "always"};
             int islandNow = Math.max(0, java.util.Arrays.asList(islandModes)
                     .indexOf(panelPrefs.getString(Kernel.DYNAMIC_ISLAND, "off")));
             LinearLayout islandGroup = group(null);
@@ -1617,7 +1626,8 @@ public final class SettingsActivity extends Activity {
                     render();
                 });
             });
-            ui.footer(islandGroup, getString(R.string.settings_dynamic_island_detail));
+            ui.footer(islandGroup, getString(legacy ? R.string.settings_dynamic_island_detail
+                    : R.string.settings_dynamic_island_native_detail));
             ui.switchRow(group(null), getString(R.string.settings_lock_screen),
                     getString(R.string.settings_lock_screen_detail),
                     panelPrefs.getBoolean(LockScreen.LOCK_PREF, false),
@@ -1936,7 +1946,7 @@ public final class SettingsActivity extends Activity {
             row(g, getString(R.string.net_check), getString(R.string.net_check_detail),
                     v -> NetworkCheck.show(this, current));
             android.content.SharedPreferences prefs = getSharedPreferences("panel", MODE_PRIVATE);
-            String key = IconCache.REBUILD + current.model;
+            String key = IconCache.REBUILD + current.profile(this).model;
             rebuildIcons = ui.switchRow(g, getString(R.string.rebuild_icons), getString(R.string.rebuild_icons_detail),
                     prefs.getBoolean(key, false),
                     (button, checked) -> prefs.edit().putBoolean(key, checked).apply());
@@ -2400,8 +2410,8 @@ public final class SettingsActivity extends Activity {
             return;
         }
         Dialogs.builder(this)
-                .setTitle(getString(R.string.settings_device_switch, d.name))
-                .setMessage(getString(R.string.settings_device_switch_detail, Device.current(this).name))
+                .setTitle(getString(R.string.settings_device_switch, d.profile(this).name))
+                .setMessage(getString(R.string.settings_device_switch_detail, Device.current(this).profile(this).name))
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(android.R.string.ok, (dialog, which) -> {
                     final android.content.Context app = getApplicationContext();
@@ -2440,7 +2450,7 @@ public final class SettingsActivity extends Activity {
         for (Device d : Device.listed()) if (d.installed(this)) installed.add(d);
         String[] names = new String[installed.size()];
         for (int i = 0; i < names.length; i++) {
-            Device d = installed.get(i);
+            Device d = installed.get(i).profile(this);
             names[i] = d.name + " · " + d.system + " " + d.version;
         }
         Dialogs.builder(this)
@@ -2452,10 +2462,11 @@ public final class SettingsActivity extends Activity {
 
     private void confirmDelete(Device d) {
         boolean now = d == Device.current(this);
+        String name = d.profile(this).name;
         Dialogs.danger(Dialogs.builder(this)
-                .setTitle(getString(R.string.settings_delete_system_confirm, d.system, d.name))
-                .setMessage(getString(R.string.settings_delete_system_confirm_detail, d.name)
-                        + (now ? "\n\n" + getString(R.string.settings_delete_system_running, d.name) : ""))
+                .setTitle(getString(R.string.settings_delete_system_confirm, d.system, name))
+                .setMessage(getString(R.string.settings_delete_system_confirm_detail, name)
+                        + (now ? "\n\n" + getString(R.string.settings_delete_system_running, name) : ""))
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.settings_delete_system_delete, (dialog, which) -> {
                     if (DownloadService.running() || deleting) return;
@@ -2523,6 +2534,7 @@ public final class SettingsActivity extends Activity {
     /** A width in points, or Auto (fit to this screen's real resolution without supersampling). */
     private String pointsLabel(int requested, PhoneDisplay current) {
         if (requested == PhoneDisplay.IPHONE_14) return getString(R.string.phone_points_iphone14);
+        if (requested == PhoneDisplay.IPHONE_18_PRO_MAX) return getString(R.string.phone_points_iphone18pm);
         if (requested == PhoneDisplay.AUTO) {
             if (Gpu.cpuChosen(this)) {
                 PhoneDisplay cpuFit = Device.phoneDisplay(this, PhoneDisplay.AUTO, 2);
@@ -2569,7 +2581,7 @@ public final class SettingsActivity extends Activity {
         }
         ui.choose(getString(zoom ? R.string.phone_zoom : R.string.phone_quality), labels, checked, which -> {
             prefs.edit().putInt(zoom ? PhoneDisplay.WIDTH : PhoneDisplay.SCALE, choices[which]).apply();
-            hint = getString(R.string.phone_next_boot);
+            hint = getString(R.string.phone_next_boot, Device.PHONE.profile(this).panelWidth / 3);
             render();
         });
     }

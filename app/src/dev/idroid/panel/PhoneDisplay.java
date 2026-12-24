@@ -6,11 +6,11 @@ final class PhoneDisplay {
     static final String PREFS = "phone-display", WIDTH = "points", SCALE = "scale";
     static final String PIXEL_PERFECT = "pixel-perfect", IMMERSIVE = "immersive";
     static final float TALL_MAX = 5f / 2;
-    static final int AUTO = -1, IPHONE_14 = -2;
+    static final int AUTO = -1, IPHONE_14 = -2, IPHONE_18_PRO_MAX = 440;
     // 360 pt at 3x is 1080 pixels wide: on the many 1080 x 2340 (19.5:9) phones, such as the
     // Galaxy A56, the tall-screen height below makes it exactly the panel's resolution, so iOS
     // draws no more pixels than the screen has. kernel/identity.cpp accepts the same widths.
-    static final int[] WIDTHS = {320, 346, 360, 390, 406, 460, 520};
+    static final int[] WIDTHS = {320, 346, 360, 390, 406, IPHONE_18_PRO_MAX, 460, 520};
     private final int shortSide, longSide, usableHeight;
     private final boolean fillTall;
     final int requestedWidth, points, quality, scale, width, height;
@@ -65,8 +65,10 @@ final class PhoneDisplay {
         float ratio = shortSide > 0 ? (float) usableHeight / shortSide : 0;
         if (fillTall && ratio > 21f / 9) ratio = Math.min(ratio, TALL_MAX);
         else if (ratio < 844f / 390 || ratio > 21f / 9) ratio = 844f / 390;
-        // The iPhone 14 preset stays 390 × 844 pt even when Immersive would extend the layout.
-        height = (requested == IPHONE_14 ? 844 : 2 * Math.round(points * ratio / 2)) * scale;
+        // Named presets retain the exact UIKit layout even under Immersive.
+        if (requested == IPHONE_14) height = 844 * scale;
+        else if (requested == IPHONE_18_PRO_MAX) height = 956 * scale;
+        else height = 2 * Math.round(points * ratio / 2) * scale;
     }
 
     /** How an Auto width choice relates to the host panel's physical dimensions. */
@@ -168,7 +170,9 @@ final class PhoneDisplay {
 
     PhoneDisplay effective(java.util.List<String> args) {
         Args found = scan(args);
-        if (!found.display) return found.panel ? null : standard() ? null : this;
+        // 1170x2532 is not the default on every firmware. Keep both renderers and
+        // the kernel on the requested geometry, even for the iPhone 14 preset.
+        if (!found.display) return found.panel ? null : this;
         for (int w : WIDTHS) for (int s = 2; s <= 3; s++) {
             PhoneDisplay candidate = new PhoneDisplay(w, s);
             if (candidate.spec().equals(found.spec)) return candidate;

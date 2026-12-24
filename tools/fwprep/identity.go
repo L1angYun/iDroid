@@ -12,14 +12,15 @@ import (
 )
 
 // The device ikernel answers as (kernel/identity.h), where the root's firmware is not the
-// phone's: the device tree's model, board and target type, the system version of the root,
-// and the panel. A phone's root has no such file, and ikernel answers as it always has.
+// original iPhone 14's: the device tree's model, board and target type, the system version
+// of the root, and the panel. The iPhone 14 uses ikernel's built-in identity.
 const identityFile = "identity"
 
-const phoneModel = "iPhone14,7"
+const phoneModel = "iPhone14,7" // Legacy root with implicit identity, distinct from the install default.
 
 // The built-in panels, in pixels and pixels an inch, by model (Apple's published sizes).
 var panels = map[string][3]int{
+	phoneDevice:         {1320, 2868, 460}, // iPhone 18 Pro Max
 	"HomeAccessory17,1": {1088, 1088, 220},
 	"AppleTV14,1":       {3840, 2160, 160},
 	"Watch7,1":          {352, 430, 326}, "Watch7,3": {352, 430, 326}, // Series 9, 41 mm

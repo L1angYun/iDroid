@@ -35,7 +35,7 @@ public final class PhoneDisplayTest {
         // On a 20:9 panel, the fixed preset must use the firmware layout at either scale.
         PhoneDisplay fixed = new PhoneDisplay(PhoneDisplay.IPHONE_14, 3, false, 1080, 2400);
         if (fixed.requestedWidth != PhoneDisplay.IPHONE_14 || fixed.points != 390
-                || fixed.effective(java.util.Collections.emptyList()) != null || !fixed.standard())
+                || fixed.effective(java.util.Collections.emptyList()) != fixed || !fixed.standard())
             throw new AssertionError(fixed.spec());
         PhoneDisplay saver = new PhoneDisplay(PhoneDisplay.IPHONE_14, PhoneDisplay.AUTO, true, 1080, 2400);
         if (!saver.spec().equals("780x1688@2")) throw new AssertionError(saver.spec());
@@ -45,6 +45,16 @@ public final class PhoneDisplayTest {
         if (fixedImmersive.requestedWidth != PhoneDisplay.IPHONE_14
                 || !fixedImmersive.spec().equals("1170x2532@3"))
             throw new AssertionError("iPhone 14 preset stays stock under Immersive " + fixedImmersive.spec());
+        PhoneDisplay max = new PhoneDisplay(440, 3, false, 1224, 2992, 100, true);
+        if (max.points != 440 || !max.spec().equals("1320x2868@3")
+                || max.effective(java.util.Collections.emptyList()) != max)
+            throw new AssertionError("iPhone 18 Pro Max preset " + max.spec());
+        PhoneDisplay maxSaver = new PhoneDisplay(440, PhoneDisplay.AUTO, true, 1080, 2400);
+        if (!maxSaver.spec().equals("880x1912@2") || !new PhoneDisplay(440, 3, false, 1320, 2868).nativeFit())
+            throw new AssertionError("iPhone 18 Pro Max scale " + maxSaver.spec());
+        if (!max.effective(java.util.Arrays.asList("--phone-display", fixed.spec())).spec().equals(fixed.spec())
+                || !fixed.effective(java.util.Arrays.asList("--phone-display", max.spec())).spec().equals(max.spec()))
+            throw new AssertionError("cross-model display override");
         PhoneDisplay tall = new PhoneDisplay(390, 3, false, 1200, 2670);
         if (!tall.spec().equals("1170x2604@3") || tall.standard()) throw new AssertionError(tall.spec());
         if (!new PhoneDisplay(390, 3, true, 1200, 2670).spec().equals(tall.spec()))
@@ -158,11 +168,11 @@ public final class PhoneDisplayTest {
         if (new PhoneDisplay(360, 3).nativeFit()) throw new AssertionError("no panel, no native fit");
         // ikernel refuses a --phone-display width it does not know, and iOS does not boot: these
         // are the widths kernel/identity.cpp accepts and tests/host/identitytest.cpp checks.
-        if (!java.util.Arrays.equals(PhoneDisplay.WIDTHS, new int[] {320, 346, 360, 390, 406, 460, 520}))
+        if (!java.util.Arrays.equals(PhoneDisplay.WIDTHS, new int[] {320, 346, 360, 390, 406, 440, 460, 520}))
             throw new AssertionError("PhoneDisplay.WIDTHS changed: change kernel/identity.cpp too");
         checkNativeRim();
         PhoneDisplay stock = new PhoneDisplay(390, 3);
-        if (stock.effective(java.util.Collections.emptyList()) != null) throw new AssertionError();
+        if (stock.effective(java.util.Collections.emptyList()) != stock) throw new AssertionError();
         if (!stock.effective(java.util.Arrays.asList("--phone-display", stock.spec(),
                 "--phone-display", "780x1688@2")).mode().equals("780x1688")) throw new AssertionError();
         try {
@@ -193,8 +203,8 @@ public final class PhoneDisplayTest {
                 PhoneDisplay forced = saving ? full : fast;
                 if (!auto.effective(java.util.Arrays.asList("--phone-display", forced.spec()))
                         .spec().equals(forced.spec())) throw new AssertionError("override");
-                if ((auto.effective(java.util.Collections.emptyList()) == null) != (w == 390 && !saving))
-                    throw new AssertionError("standard");
+                if (auto.effective(java.util.Collections.emptyList()) != auto)
+                    throw new AssertionError("implicit panel override");
             }
             for (PhoneDisplay p : new PhoneDisplay[]{fast, full})
                 System.out.println(p.mode() + "@" + p.scale);

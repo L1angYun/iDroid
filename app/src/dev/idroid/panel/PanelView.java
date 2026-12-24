@@ -384,7 +384,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
             int[] geom = Device.macPanelGeometry(context);
             defaultAspect = (float) geom[0] / geom[1];
         } else {
-            defaultAspect = device.aspect;
+            defaultAspect = device.profile(context).aspect;
         }
         readyAtLatest = watch ? WATCH_READY_MS : mac ? MAC_READY_MS : READY_AT_LATEST_MS;
         saverOn = saverOnNow();

@@ -283,13 +283,14 @@ public final class SetupActivity extends Activity {
         LinearLayout words = new LinearLayout(this);
         words.setOrientation(LinearLayout.VERTICAL);
         TextView name = new TextView(this);
-        name.setText(d.system + " " + d.version);
+        Device profile = d.profile(this);
+        name.setText(profile.system + " " + profile.version);
         name.setTextColor(WHITE);
         name.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         name.setTypeface(Typeface.DEFAULT_BOLD);
         words.addView(name);
         TextView detail = new TextView(this);
-        detail.setText(d.name + " · " + (d.installed(this) ? getString(R.string.welcome_installed)
+        detail.setText(profile.name + " · " + (d.installed(this) ? getString(R.string.welcome_installed)
                 : getString(R.string.welcome_download, Setup.bytes(d.downloadTotal()))));
         detail.setTextColor(GREY);
         detail.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
@@ -784,7 +785,7 @@ public final class SetupActivity extends Activity {
                 pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 startActivityForResult(pick, 42);
             });
-            text(body, getString(R.string.local_hint), 14, GREY);
+            text(body, getString(R.string.local_hint, device.name), 14, GREY);
         }
         if (DownloadService.installing() || FirmwareDownload.downloaded(this)) {
             // Downloaded: made into the root on this device (FirmwareInstall), which takes minutes.

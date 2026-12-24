@@ -1558,6 +1558,7 @@ func TestFillZeroDeviceTreeProperties(t *testing.T) {
 		wantBoard []byte
 		useECID   bool
 	}{
+		{"iPhone19,3", false, "20\n", registryVersion, u32(0x8160), u32(0x0C), true},
 		{"iPhone14,7", false, "20\n", registryVersion, u32(0x8110), u32(0x0E), true},
 		{"iPad14,1", false, "pad-11\n", padRegistryVersion, u32(0x8110), u32(0x04), true},
 		{"Watch7,1", false, "3.6\n", watchRegistryVersion, u32(0x8310), u32(0x08), false},

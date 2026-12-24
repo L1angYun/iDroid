@@ -17,7 +17,23 @@ import java.nio.file.Files;
  * phone.
  */
 enum Device {
-    PHONE("iPhone14,7", "iPhone 14", "iPhone", "iOS", "27.2.1", "24B156", null,
+    // iPhone 18 Pro Max (V64AP). This IPSW also contains V63AP and V64sAP.
+    PHONE("iPhone19,3", "iPhone 18 Pro Max", "iPhone", "iOS", "27.3.1", "24C101", null,
+            "https://updates.cdn-apple.com/2026FallFCS/0c005b40-e91c-4d78-a2d3-0f4a00b8c40e/"
+                    + "iPhone19,2,iPhone19,3,iPhone19,7_27.3.1_24C101_Restore.ipsw",
+            14081075862L,
+            new String[] {
+                    "Firmware/all_flash/DeviceTree.v64ap.im4p",
+                    "141-82350-115.dmg",
+                    "141-80755-113.dmg.aea",
+                    "141-81742-106.dmg.aea"
+            },
+            // Unpacked sizes are in fwprep: 69144 for the tree and 16777216 for the App cryptex.
+            new long[] {69114L, 9162870L, 2483027968L, 9797894144L},
+            new long[] {17_000_000_000L, 6_500_000_000L, 10_000_000L, 10_000_000L, 300_000_000L},
+            55_000_000_000L, 1320f / 2868f, 1320),
+    // Metadata for a previous installation in the same slot. Never offered as a second root.
+    LEGACY_PHONE("iPhone14,7", "iPhone 14", "iPhone", "iOS", "27.2.1", "24B156", null,
             "https://updates.cdn-apple.com/2026FallFCS/c88fcdd7-5c0b-4f57-81f3-42fc081327fc/"
                     + "iPhone14,7_27.2.1_24B156_Restore.ipsw",
             11435790353L,
@@ -40,10 +56,7 @@ enum Device {
             new long[] {39628L, 5033164800L},
             new long[] {11_201_016_522L, 0L, 10_000_000L, 10_000_000L, 300_000_000L},
             24_000_000_000L, 352f / 430f, 352),
-    /**
-     * iPad mini (6th generation), Wi-Fi: the phone's chip (A15) and the phone's build of the
-     * system, as iPadOS. Its firmware is laid out as the phone's is, OS cryptex and all.
-     */
+    /** iPad mini (6th generation), Wi-Fi, with an A15 and iPadOS 27.2.1. */
     PAD("iPad14,1", "iPad mini (6th generation)", "iPad", "iPadOS", "27.2.1", "24B156", "pad",
             "https://updates.cdn-apple.com/2026FallFCS/3817acb0-03ca-45b0-9e74-e37622c5d7a6/"
                     + "iPad_Fall_2021_27.2.1_24B156_Restore.ipsw",
@@ -55,7 +68,7 @@ enum Device {
                     "141-10472-224.dmg.aea"
             },
             // The ZIP stores 40094 bytes for the tree. fwprep checks its 40079 bytes after inflation.
-            // The App cryptex is the phone's image, stored in 8965061 bytes here too.
+            // The App cryptex is the iPhone 14's image, stored in 8965061 bytes here too.
             new long[] {40094L, 8965061L, 2415919104L, 8053063680L},
             new long[] {14_487_942_246L, 6_388_701_698L, 10_000_000L, 10_000_000L, 300_000_000L},
             50_000_000_000L, 1488f / 2266f, 1488),
@@ -202,6 +215,20 @@ enum Device {
     boolean installed(Context c) {
         File home = subdirectory == null ? c.getFilesDir() : new File(c.getFilesDir(), subdirectory);
         return new File(home, "root/sbin/launchd").exists();
+    }
+
+    /**
+     * The original iPhone 14 uses ikernel's built-in identity. Other phones always have
+     * the identity file fwprep writes from the tree, including local IPSW installs which
+     * keep no downloaded files. An empty slot always installs the current firmware.
+     */
+    static boolean legacyPhone(Context c) {
+        return PHONE.installed(c) && !new File(c.getFilesDir(), "root/System/Library/Caches/idroid/identity").isFile();
+    }
+
+    /** Metadata for the installed firmware. The phone slot and all its data stay PHONE. */
+    Device profile(Context c) {
+        return this == PHONE && legacyPhone(c) ? LEGACY_PHONE : this;
     }
 
     /** Resolve the same physical panel for the settings preview and both guest renderers. */
@@ -376,7 +403,7 @@ enum Device {
         d = PHONE;
         try {
             String name = new String(Files.readAllBytes(choice(c).toPath()), StandardCharsets.UTF_8).trim();
-            for (Device x : values()) if (x.model.equals(name)) d = x;
+            for (Device x : listed()) if (x.model.equals(name)) d = x;
         } catch (IOException e) {
             // no choice made: the phone
         }

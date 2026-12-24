@@ -3,7 +3,7 @@
 set -euo pipefail
 
 DATA="${IDROID_DATA:-/data}"
-DEVICE="${IDROID_DEVICE:-iPhone14,7}"
+DEVICE="${IDROID_DEVICE:-iPhone19,3}"
 FW_DIR="$DATA/firmware"
 ROOT_DIR="$DATA/root"
 PANEL_PORT="${IDROID_PANEL_PORT:-27042}"

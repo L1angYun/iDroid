@@ -925,7 +925,7 @@ var macCodePatches = []codePatch{
 }
 
 // The patches of the caches that have their own, by the UUID in the main file's header;
-// every other cache gets codePatches, which fail on a cache they were not made for.
+// iOS 27.3 uses generic preparation only until we have verified patches for its UUID.
 var patchesByCache = map[string][]codePatch{
 	// Apple TV and HomeView use the GPU. Only generic cache preparation applies.
 	"547d8c2fd4093c43925b559e06c4c148": nil, // HomeAccessory17,1 24V669
@@ -956,11 +956,12 @@ func selectCodePatches(dir string) {
 		return
 	}
 	defer f.Close()
-	uuid := make([]byte, 16)
-	if _, err := f.ReadAt(uuid, 0x58); err != nil {
+	var header [0x170]byte
+	n, _ := f.ReadAt(header[:], 0)
+	if n < 0x68 {
 		return
 	}
-	id := fmt.Sprintf("%x", uuid)
+	id := fmt.Sprintf("%x", header[0x58:0x68])
 	if id == phoneCacheUUID {
 		activePatches = codePatches
 	} else if id == padCacheUUID {
@@ -978,6 +979,10 @@ func selectCodePatches(dir string) {
 			replaced.words = map[uint64]uint32{}
 			replaced.Unlock()
 		}
+	} else if n == len(header) && le.Uint32(header[0xd8:]) == 2 && le.Uint32(header[0x16c:])>>8 == 27<<8|3 {
+		// dyld_cache_header (dyld_cache_format.h): platform and packed osVersion.
+		// Never write 24B156 addresses into a 27.3.x iOS cache (including 24C101).
+		activePatches = nil
 	}
 }
 

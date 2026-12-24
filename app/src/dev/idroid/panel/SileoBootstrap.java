@@ -64,13 +64,18 @@ final class SileoBootstrap {
         installOrRefresh(archive, root, enabled, SileoBootstrap::setPosixMode);
     }
 
+    static void installOrRefresh(Archive archive, File root, boolean enabled, ModeSetter modes)
+            throws IOException {
+        installOrRefresh(archive, root, enabled, modes, "27.2.1");
+    }
+
     /**
      * Installs the downloaded rootless bootstrap on first opt-in ({@code archive}, null when
      * nothing is downloaded), or refreshes only iDroid's managed runtime shims when
      * {@code private/var/jb} is already initialized so user-removed packages, repositories,
      * and even an uninstalled Sileo.app are never restored on upgrade.
      */
-    static void installOrRefresh(Archive archive, File root, boolean enabled, ModeSetter modes)
+    static void installOrRefresh(Archive archive, File root, boolean enabled, ModeSetter modes, String version)
             throws IOException {
         if (!enabled) return;
         File jb = new File(root, "private/var/jb");
@@ -95,11 +100,11 @@ final class SileoBootstrap {
             }
         }
 
-        refreshManagedRuntime(root, jb, modes);
+        refreshManagedRuntime(root, jb, modes, version);
         if (!initialized) Files.delete(pending(root).toPath());
     }
 
-    static void refreshManagedRuntime(File root, File jb, ModeSetter modes) throws IOException {
+    static void refreshManagedRuntime(File root, File jb, ModeSetter modes, String version) throws IOException {
         if (!jb.isDirectory()) return;
         String[] rootOwnedDirs = {
             "var/lib/apt",
@@ -134,7 +139,7 @@ final class SileoBootstrap {
             if (marker.createNewFile()) modes.setMode(marker, 0644, false);
         }
 
-        ensureVirtualPackages(new File(jb, "Library/dpkg/status"));
+        ensureVirtualPackages(new File(jb, "Library/dpkg/status"), version);
         normalizeTweakInjectLayout(jb, modes);
 
         byte[] uicacheShim = (
@@ -224,7 +229,7 @@ final class SileoBootstrap {
         }
     }
 
-    static void ensureVirtualPackages(File statusFile) throws IOException {
+    static void ensureVirtualPackages(File statusFile, String version) throws IOException {
         if (!statusFile.isFile()) return;
         String raw = new String(readAll(statusFile), StandardCharsets.UTF_8);
         String[] lines = raw.split("\n", -1);
@@ -242,8 +247,8 @@ final class SileoBootstrap {
         String txt = repaired.toString();
 
         String[][] pkgs = {
-            {"firmware", "27.2.1", "Virtual iOS firmware version package"},
-            {"cy+os.ios", "27.2.1", "Virtual iOS operating system package"},
+            {"firmware", version, "Virtual iOS firmware version package"},
+            {"cy+os.ios", version, "Virtual iOS operating system package"},
             {"cy+cpu.arm64", "0", "Virtual arm64 CPU architecture package"},
             {"org.swift.libswift", "5.0", "Virtual Swift runtime package"},
             {"libkrw0-plugin", "1.0", "Virtual libkrw plugin placeholder"},

@@ -244,6 +244,19 @@ var phoneAdded = map[string][]kv{
 	},
 }
 
+// iPhone 18 Pro Max (V64AP). Chip and board IDs from the 24C101 restore manifest,
+// US model and order numbers from EveryMac's iPhone19,3 entry. As on other devices
+// the serials are placeholders until the root has its own device identity.
+var proMaxFills = map[string][]byte{
+	"serial-number":           []byte("F2LXJ0NN0V64\x00"),
+	"mlb-serial-number":       []byte("C07V64000000000AB\x00"),
+	"region-info":             []byte("LL/A\x00"),
+	"model-number":            []byte("MJW44\x00"),
+	"regulatory-model-number": []byte("A3473\x00"),
+	"chip-id":                 u32(0x8160),
+	"board-id":                u32(0x0C),
+}
+
 // What differs on a watch (Watch7,1: S9, board 8): the chip, and a panel at @2x. Set by
 // buildRegistry for the tree it is given. The watch's tree keeps the fuse state its template has:
 // the phone's stands in for an activation a phone needs before SpringBoard shows its Home Screen,
@@ -435,6 +448,9 @@ func buildRegistryWithIdentity(dt *dtNode, camera bool, devID *deviceIdentity) *
 	id := &ids{0x100000100}
 	deviceFills, deviceAdded = nil, phoneAdded
 	m, _ := dt.prop("model")
+	if cstr(m) == phoneDevice {
+		deviceFills = proMaxFills
+	}
 	watch := strings.HasPrefix(cstr(m), "Watch")
 	if watch {
 		deviceFills, deviceAdded = watchFills, watchAdded
