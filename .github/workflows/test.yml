@@ -46,6 +46,11 @@ on:
   pull_request:
     paths-ignore: ['site/**', '**/*.md', '.github/ISSUE_TEMPLATE/**', '.github/prompts/**']
   workflow_dispatch:
+    inputs:
+      display_check:
+        description: Compare SpringBoard timing on the two arm64e phone builds
+        type: boolean
+        default: false
 
 concurrency:
   group: test-${{ github.ref }}
@@ -373,9 +378,33 @@ jobs:
           path: build/android/ikernel-base
           key: ${{ steps.head-key.outputs.key }}
 
+  display-client:
+    needs: plan
+    if: needs.plan.outputs.phone == 'true' && (inputs.display_check || contains(github.event.head_commit.message, '[display-check]'))
+    runs-on: macos-26-intel
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build the timing probe
+        run: |
+          xcrun -sdk iphoneos clang -arch arm64e -miphoneos-version-min=16.0 -Os -Wall -Wextra \
+            -fobjc-arc -dynamiclib -framework Foundation -framework UIKit -framework QuartzCore \
+            -install_name /usr/libexec/idroid-display-probe.dylib tests/ios/DisplayProbe.m \
+            -o "$RUNNER_TEMP/idroid-display-probe.dylib"
+          codesign -f -s - "$RUNNER_TEMP/idroid-display-probe.dylib"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: timing-client
+          path: ${{ runner.temp }}/idroid-display-probe.dylib
+          retention-days: 1
+
   phone-install:
-    needs: [plan, build-ikernel]
-    if: needs.plan.outputs.phone == 'true'
+    needs: [plan, build-ikernel, display-client]
+    if: >-
+      !cancelled() && needs.plan.outputs.phone == 'true'
+      && needs.build-ikernel.result == 'success'
     strategy:
       fail-fast: false
       matrix:
@@ -494,6 +523,14 @@ jobs:
           test -e "$root/.system-volume"
           test -e "$root/private/var/.data-volume"
           test "$(dd if="$RUNNER_TEMP/disks/disk0s1" bs=1 skip=32 count=4 status=none)" == NXSB
+      - uses: actions/download-artifact@v8
+        if: needs.display-client.result == 'success' && matrix.phone != 'iPhone 18 Pro Max'
+        with:
+          name: timing-client
+          path: build/timing-client
+      - name: Compare iOS screen timing with and without an explicit phone mode
+        if: needs.display-client.result == 'success' && matrix.phone != 'iPhone 18 Pro Max'
+        run: bash scripts/test-display-timing.sh
       - name: Locate shared caches after a failed install
         if: failure()
         run: |

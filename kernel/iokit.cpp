@@ -67,6 +67,7 @@ namespace idroid::iokit {
 
 // Optional CLI override for the built-in panel geometry (--panel WxH[@PPI]); 0 falls back to identity::get().
 uint32_t g_panel_width = 0;
+bool g_phone_timing = false;
 uint32_t g_panel_height = 0;
 uint32_t g_panel_ppi = 0;
 int g_touch_rotate = 0;
@@ -1142,7 +1143,7 @@ void sync_display_timing() {
     if (n.cls != "IOMobileFramebufferShim") continue;
     if (hz) {
       // Refresh attributes are intervals, not Hz: 32.32 seconds and guest Mach ticks.
-      // Publish them even on the phone, whose shim has no TimingElements. The virtual
+      // Publish them even on a phone with no TimingElements. The virtual
       // panel has one boot-time beat; do not advertise an adaptive refresh range.
       Value refresh;
       const uint64_t fixed = (uint64_t{1} << 32) / hz;
@@ -1156,6 +1157,29 @@ void sync_display_timing() {
       set_prop(n.props, "IOMFBDisplayRefresh", std::move(refresh));
     }
     Value* timings = find_mut(n.props, "TimingElements");
+    // Optional phone mode for clients reading 16.16 Hz instead of the
+    // interval dictionary. Use the active panel, not the board's native
+    // dimensions. No external-display transform or TV identity.
+    const bool phone_mode = g_phone_timing && identity::phone();
+    if (phone_mode && hz && !timings) {
+      Value modes, mode, flag, horizontal, vertical;
+      modes.t = Value::kArray;
+      set_prop(mode, "ID", make_num(1, 32));
+      set_prop(mode, "Score", make_num(1, 32));
+      flag.t = Value::kBool;
+      set_prop(mode, "IsVirtual", flag);
+      flag.b = true;
+      set_prop(mode, "IsPreferred", flag);
+      set_prop(horizontal, "Active", make_num(w, 32));
+      set_prop(horizontal, "Total", make_num(w + 80, 32));
+      set_prop(vertical, "Active", make_num(h, 32));
+      set_prop(vertical, "Total", make_num(h + 60, 32));
+      set_prop(mode, "HorizontalAttributes", std::move(horizontal));
+      set_prop(mode, "VerticalAttributes", std::move(vertical));
+      modes.arr.push_back(std::move(mode));
+      set_prop(n.props, "TimingElements", std::move(modes));
+      timings = find_mut(n.props, "TimingElements");
+    }
     if (!timings || timings->t != Value::kArray || timings->arr.empty()) continue;
     Value& elem = timings->arr[0];
     if (g_panel_width && g_panel_height) {
@@ -1167,7 +1191,7 @@ void sync_display_timing() {
         set_prop(*va, "Active", make_num(h, 32));
         set_prop(*va, "Total", make_num(h + 60, 32));
       }
-      set_prop(n.props, "IOFBTransform", make_num(w > h ? 0 : 3, 32));
+      if (!phone_mode) set_prop(n.props, "IOFBTransform", make_num(w > h ? 0 : 3, 32));
       if (Value* da = find_mut(n.props, "DisplayAttributes")) {
         if (Value* pa = find_mut(*da, "ProductAttributes")) {
           uint32_t w_cm = std::max(1u, static_cast<uint32_t>((uint64_t)w * 254 / (ppi * 100)));

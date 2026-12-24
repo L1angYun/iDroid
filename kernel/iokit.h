@@ -19,6 +19,7 @@ void release_process(int32_t pid);
 // Built-in panel geometry reported by IOMobileFramebufferShim and touch rim detection
 // (defaults to iPhone14,7: 1170 x 2532 at 460 ppi; overridable with --panel WxH[@PPI]).
 extern uint32_t g_panel_width;
+extern bool g_phone_timing;
 extern uint32_t g_panel_height;
 extern uint32_t g_panel_ppi;
 extern int g_touch_rotate;  // degrees (0, 90, 180, 270) applied to touch-as-trackpad deltas

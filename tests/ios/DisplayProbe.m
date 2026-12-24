@@ -11,6 +11,29 @@
 static const char *const trigger = "/private/var/idroid/display-probe.start";
 static const char *const report = "/private/var/idroid/display-probe.log";
 
+// Limit diagnostics to scalar display attributes available on this OS.
+static void timing(FILE *file) {
+    UIScreen *screen = UIScreen.mainScreen;
+    fprintf(file, "screen_max=%ld scale=%.1f\n", (long)screen.maximumFramesPerSecond, screen.scale);
+    Class cls = NSClassFromString(@"CADisplay");
+    SEL main = NSSelectorFromString(@"mainDisplay");
+    if (![cls respondsToSelector:main]) return;
+    id (*get)(id, SEL) = (void *)[cls methodForSelector:main];
+    id display = get(cls, main);
+    for (NSString *key in @[@"minimumFrameDuration", @"maximumFrameDuration",
+             @"minimumRefreshInterval", @"maximumRefreshInterval", @"refreshRate",
+             @"maximumRefreshRate", @"preferredFrameRate", @"allowsVariableRefreshRate"]) {
+        if (![display respondsToSelector:NSSelectorFromString(key)]) continue;
+        @try {
+            id value = [display valueForKey:key];
+            if ([value isKindOfClass:NSNumber.class])
+                fprintf(file, "display_%s=%.9g\n", key.UTF8String, [value doubleValue]);
+        } @catch (NSException *exception) {
+            // Some attributes have no KVC accessor.
+        }
+    }
+}
+
 @interface IDDisplayProbe : NSObject
 @property(nonatomic, strong) CADisplayLink *link;
 @property(nonatomic) double started;
@@ -58,6 +81,7 @@ static const char *const report = "/private/var/idroid/display-probe.log";
         fprintf(file, "heartbeat=%d lowPower=%d thermal=%ld optIn=%d\n",
                 rate ? atoi(rate) : 0, (int)info.lowPowerModeEnabled, (long)info.thermalState,
                 (int)[NSBundle.mainBundle.infoDictionary[@"CADisableMinimumFrameDurationOnPhone"] boolValue]);
+        timing(file);
         fclose(file);
     }
     self.link = [CADisplayLink displayLinkWithTarget:self selector:@selector(record:)];

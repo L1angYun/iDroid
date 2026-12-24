@@ -13,7 +13,159 @@ def block(source, signature):
         depth+=(source[end]=="{")-(source[end]=="}"); end+=1
     return source[start:end]
 
-NATIVE = '\n#include <algorithm>\n#include <cassert>\n#include <cstdint>\n#include <cstdio>\n#include <cstdlib>\n#include <cstring>\n#include <string>\n#include <vector>\n#include "kernel/commpage.h"\nnamespace commpage = idroid::commpage;\nnamespace hostlink { int g_refresh_hz = 60; }\nnamespace identity {\nbool mac() { return false; }\n}\nuint32_t g_panel_width = 0, g_panel_height = 0;\nconstexpr uint32_t kPanelWidth = 1170, kPanelHeight = 2532, kPanelPpi = 460;\n__VALUES__\nstruct Node { std::string cls; Value props; };\nstd::vector<Node> g_nodes;\n__FUNCTIONS__\nvoid check(bool ok, const char* reason) {\n  if (!ok) { fprintf(stderr, "%s\\n", reason); exit(1); }\n}\nuint64_t number(const Value& dict, const char* key) {\n  const Value* v = dict.get(key);\n  check(v && v->t == Value::kNumber && v->bits == 64, "refresh field must be a 64-bit integer");\n  return v->num;\n}\nvoid registry() {\n  for (int hz : {30, 60, 90, 120, 144, 240}) {\n    hostlink::g_refresh_hz = hz;\n    Node phone{"IOMobileFramebufferShim", {}}, mac = phone, other{"OtherDisplay", {}};\n    Value timings, elem, axis;\n    timings.t = Value::kArray;\n    set_prop(axis, "Active", make_num(1170, 32));\n    set_prop(elem, "HorizontalAttributes", axis);\n    set_prop(elem, "VerticalAttributes", axis);\n    timings.arr.push_back(elem);\n    set_prop(mac.props, "TimingElements", timings);\n    g_nodes = {phone, mac, other};\n    sync_display_timing();\n    for (unsigned i : {0u, 1u}) {\n      const Value* rate = g_nodes[i].props.get("IOMFBDisplayRefresh");\n      check(rate && rate->t == Value::kDict, "refresh dictionary missing from the phone framebuffer");\n      check(rate->dict.size() == 6, "refresh dictionary shape");\n      const uint64_t fixed = number(*rate, "displayMinRefreshInterval");\n      const uint64_t ticks = number(*rate, "displayMinRefreshIntervalMachTime");\n      check(fixed == (uint64_t{1} << 32) / hz, "refresh seconds must be 32.32, not nanoseconds");\n      check(ticks == idroid::commpage::kFrequency / hz, "refresh ticks must use the guest clock, not Android ns");\n      check(number(*rate, "displayMaxRefreshInterval") == fixed &&\n            number(*rate, "displayMaxRefreshIntervalMachTime") == ticks,\n            "fixed session must not claim an unsupported adaptive range");\n      check(!number(*rate, "displayRefreshStep") && !number(*rate, "displayRefreshStepMachTime"),\n            "fixed session must not invent refresh steps");\n    }\n    check(!g_nodes[2].props.get("IOMFBDisplayRefresh"), "unrelated service changed");\n    const Value& attrs = *g_nodes[1].props.get("TimingElements")->arr[0].get("VerticalAttributes");\n    check(attrs.get("PreciseSyncRate")->num == (uint64_t(hz) << 16), "existing mode timing lost");\n    check(!g_nodes[0].props.get("TimingElements"), "phone must not invent a timing mode");\n  }\n  // A second boot/process must replace the old rate rather than retain a 60 Hz answer.\n  hostlink::g_refresh_hz = 60; sync_display_timing();\n  hostlink::g_refresh_hz = 120; sync_display_timing();\n  check(number(*g_nodes[0].props.get("IOMFBDisplayRefresh"), "displayMinRefreshIntervalMachTime") == 200000,\n        "reused registry retained 60 Hz");\n  hostlink::g_refresh_hz = 0;\n  g_nodes = {{"IOMobileFramebufferShim", {}}};\n  sync_display_timing();\n  check(!g_nodes[0].props.get("IOMFBDisplayRefresh"), "unknown rate advertised a capability");\n  puts("registry: phone without timings, Mac timing, 30/60/90/120/144/240 Hz and guest tick units passed");\n}\nint main() { registry(); }\n'
+NATIVE = r"""
+#include <algorithm>
+#include <cassert>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <string>
+#include <vector>
+#include "kernel/commpage.h"
+namespace commpage = idroid::commpage;
+namespace hostlink { int g_refresh_hz = 60; }
+namespace identity {
+bool is_phone = true;
+bool phone() { return is_phone; }
+bool mac() { return false; }
+}
+uint32_t g_panel_width = 0, g_panel_height = 0;
+bool g_phone_timing = false;
+#define kPanelWidth (g_panel_width ? g_panel_width : 1170u)
+#define kPanelHeight (g_panel_height ? g_panel_height : 2532u)
+constexpr uint32_t kPanelPpi = 460;
+__VALUES__
+struct Node { std::string cls; Value props; };
+std::vector<Node> g_nodes;
+__FUNCTIONS__
+void check(bool ok, const char* reason) {
+  if (!ok) { fprintf(stderr, "%s\n", reason); exit(1); }
+}
+uint64_t number(const Value& dict, const char* key) {
+  const Value* v = dict.get(key);
+  check(v && v->t == Value::kNumber && v->bits == 64, "refresh field must be a 64-bit integer");
+  return v->num;
+}
+void registry() {
+  for (int hz : {30, 60, 90, 120, 144, 240}) {
+    hostlink::g_refresh_hz = hz;
+    Node phone{"IOMobileFramebufferShim", {}}, mac = phone, other{"OtherDisplay", {}};
+    Value timings, elem, axis;
+    timings.t = Value::kArray;
+    set_prop(axis, "Active", make_num(1170, 32));
+    set_prop(elem, "HorizontalAttributes", axis);
+    set_prop(elem, "VerticalAttributes", axis);
+    timings.arr.push_back(elem);
+    set_prop(mac.props, "TimingElements", timings);
+    g_nodes = {phone, mac, other};
+    sync_display_timing();
+    for (unsigned i : {0u, 1u}) {
+      const Value* rate = g_nodes[i].props.get("IOMFBDisplayRefresh");
+      check(rate && rate->t == Value::kDict, "refresh dictionary missing from the phone framebuffer");
+      check(rate->dict.size() == 6, "refresh dictionary shape");
+      const uint64_t fixed = number(*rate, "displayMinRefreshInterval");
+      const uint64_t ticks = number(*rate, "displayMinRefreshIntervalMachTime");
+      check(fixed == (uint64_t{1} << 32) / hz, "refresh seconds must be 32.32, not nanoseconds");
+      check(ticks == idroid::commpage::kFrequency / hz, "refresh ticks must use the guest clock, not Android ns");
+      check(number(*rate, "displayMaxRefreshInterval") == fixed &&
+            number(*rate, "displayMaxRefreshIntervalMachTime") == ticks,
+            "fixed session must not claim an unsupported adaptive range");
+      check(!number(*rate, "displayRefreshStep") && !number(*rate, "displayRefreshStepMachTime"),
+            "fixed session must not invent refresh steps");
+    }
+    check(!g_nodes[2].props.get("IOMFBDisplayRefresh"), "unrelated service changed");
+    const Value& attrs = *g_nodes[1].props.get("TimingElements")->arr[0].get("VerticalAttributes");
+    check(attrs.get("PreciseSyncRate")->num == (uint64_t(hz) << 16), "existing mode timing lost");
+    check(!g_nodes[0].props.get("TimingElements"), "phone must not invent a timing mode");
+  }
+  // A second boot/process must replace the old rate rather than retain a 60 Hz answer.
+  hostlink::g_refresh_hz = 60; sync_display_timing();
+  hostlink::g_refresh_hz = 120; sync_display_timing();
+  check(number(*g_nodes[0].props.get("IOMFBDisplayRefresh"), "displayMinRefreshIntervalMachTime") == 200000,
+        "reused registry retained 60 Hz");
+  hostlink::g_refresh_hz = 0;
+  g_nodes = {{"IOMobileFramebufferShim", {}}};
+  sync_display_timing();
+  check(!g_nodes[0].props.get("IOMFBDisplayRefresh"), "unknown rate advertised a capability");
+  puts("registry: phone without timings, Mac timing, 30/60/90/120/144/240 Hz and guest tick units passed");
+}
+void field(const Value& dict, const char* key, uint32_t expected) {
+  const Value* v = dict.get(key);
+  check(v && v->t == Value::kNumber && v->bits == 32 && v->num == expected, key);
+}
+void axis(const Value& mode, const char* key, uint32_t active, uint32_t total, uint32_t hz) {
+  const Value* attrs = mode.get(key);
+  check(attrs && attrs->t == Value::kDict, key);
+  field(*attrs, "Active", active);
+  field(*attrs, "Total", total);
+  field(*attrs, "SyncRate", hz << 16);
+  field(*attrs, "PreciseSyncRate", hz << 16);
+}
+void phone_timing() {
+  const Node empty{"IOMobileFramebufferShim", {}};
+  g_panel_width = 1200;
+  g_panel_height = 2608;
+  hostlink::g_refresh_hz = 120;
+  g_nodes = {empty};
+  sync_display_timing();
+  check(!g_nodes[0].props.get("TimingElements"), "a panel override alone enabled phone timing");
+  g_phone_timing = true;
+  identity::is_phone = false;
+  sync_display_timing();
+  check(!g_nodes[0].props.get("TimingElements"), "phone timing appeared on another device");
+  identity::is_phone = true;
+  hostlink::g_refresh_hz = 0;
+  sync_display_timing();
+  check(!g_nodes[0].props.get("TimingElements"), "mode advertised without a refresh rate");
+
+  // Keep a second phone with a pre-existing preferred ID and transform alongside the bare shim.
+  Value old, modes;
+  set_prop(old, "ID", make_num(42, 32));
+  set_prop(old, "HorizontalAttributes", Value{});
+  set_prop(old, "VerticalAttributes", Value{});
+  modes.t = Value::kArray;
+  modes.arr.push_back(old);
+  Node configured = empty;
+  set_prop(configured.props, "TimingElements", modes);
+  set_prop(configured.props, "IOFBTransform", make_num(1, 32));
+  g_nodes = {empty, configured, {"OtherDisplay", {}}};
+  for (uint32_t hz : {120u, 90u, 60u, 120u}) {
+    hostlink::g_refresh_hz = hz;
+    sync_display_timing();
+    for (unsigned i : {0u, 1u}) {
+      const Value& props = g_nodes[i].props;
+      const Value* timings = props.get("TimingElements");
+      check(timings && timings->t == Value::kArray && timings->arr.size() == 1, "missing or duplicate phone mode");
+      const Value& mode = timings->arr.front();
+      field(mode, "ID", i ? 42 : 1);
+      axis(mode, "HorizontalAttributes", 1200, 1280, hz);
+      axis(mode, "VerticalAttributes", 2608, 2668, hz);
+      if (i) {
+        field(props, "IOFBTransform", 1);
+      } else {
+        const Value* preferred = mode.get("IsPreferred");
+        check(preferred && preferred->t == Value::kBool && preferred->b, "phone mode is not preferred");
+        check(!props.get("IOFBTransform"), "portrait phone acquired a rotation");
+      }
+      check(!props.get("DisplayAttributes") && !props.get("IOMFBUUID"), "phone acquired a TV identity");
+      const Value* refresh = props.get("IOMFBDisplayRefresh");
+      check(refresh && number(*refresh, "displayMinRefreshIntervalMachTime") == commpage::kFrequency / hz,
+            "refresh interval and phone timing disagree");
+    }
+    check(!g_nodes[2].props.get("TimingElements"), "phone timing changed another service");
+  }
+  g_panel_width = g_panel_height = 0;
+  g_nodes = {empty};
+  sync_display_timing();
+  const Value* timings = g_nodes[0].props.get("TimingElements");
+  check(timings && timings->arr.size() == 1, "native panel missing timing");
+  axis(timings->arr.front(), "HorizontalAttributes", 1170, 1250, 120);
+  axis(timings->arr.front(), "VerticalAttributes", 2532, 2592, 120);
+  puts("phone timing: opt-in, panel dimensions, orientation, existing mode and refresh changes passed");
+}
+int main() { registry(); phone_timing(); }
+"""
 
 class DisplayRefreshIntervalsTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which(os.environ.get("CXX","c++")), "requires a C++ compiler")
@@ -24,7 +176,9 @@ class DisplayRefreshIntervalsTest(unittest.TestCase):
         text=NATIVE.replace("__VALUES__",values).replace("__FUNCTIONS__",functions)
         with tempfile.TemporaryDirectory() as d:
             p=Path(d); (p/"refresh.cpp").write_text(text)
+            # The Windows MinGW toolchain lacks the sanitizer runtimes.
+            sanitize = [] if os.name == "nt" else ["-fsanitize=address,undefined"]
             subprocess.run([os.environ.get("CXX","c++"),"-std=c++20","-O1","-g","-Wall","-Wextra","-Werror",
-                            "-fsanitize=address,undefined","-fno-omit-frame-pointer","-I",str(ROOT),str(p/"refresh.cpp"),"-o",str(p/"refresh")],check=True,timeout=60)
+                            *sanitize,"-fno-omit-frame-pointer","-I",str(ROOT),str(p/"refresh.cpp"),"-o",str(p/"refresh")],check=True,timeout=60)
             subprocess.run([str(p/"refresh")],check=True,timeout=30)
 if __name__=="__main__": unittest.main()
