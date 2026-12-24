@@ -102,6 +102,21 @@ after an app restart, as do development boots. The display protocol and Vulkan d
 selection are unchanged.
 Remove both lines and restart the GPU host to return to the relay. No app data reset is needed.
 
+Two optional display experiments can be selected independently in `files/gpu-host.args`,
+one argument per line. Restart the app's GPU host after changing the file.
+
+* `--panel-color` uses the existing present shader to apply the app's linear RGB
+  matrix between sRGB decoding and encoding. This adds work to each tinted draw,
+  but lets the Android compositor scan out the panel directly when possible.
+  Changes wait for the next real present. Until the app sees a latched frame with
+  the colour flag it retains the parent layer transform. The canvas fallback and
+  hosts without display colour support keep using the layer transform.
+* `--press-hint` lets a focused 120 Hz guest on Android 16 (API 36) or newer notify
+  its existing CPU hint session on the first press after idle. The packet carries a
+  timestamp only. The listener discards late predictions and leaves the host GPU
+  notification and both work duration reports on the normal presentation path.
+  `--no-frame-hint` disables this experiment too.
+
 Each app launch of a GPU host uses a fresh abstract socket. The host's readiness line
 and ikernel's `--gpu` argument carry the same name. A setup check also gets its own
 socket. A host left running by a development boot can keep its address without

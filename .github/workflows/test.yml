@@ -210,10 +210,21 @@ jobs:
       - name: Phone timing and refresh settings
         if: needs.plan.outputs.android == 'true' && needs.plan.outputs.host_py != 'true'
         run: |
+          python3 tests/host/test_display_color.py
+          python3 tests/host/test_display_retouch.py
           python3 tests/host/test_display_refresh_intervals.py
           python3 tests/host/test_phone_timing_options.py
           python3 tests/host/test_cpu_refresh_limit.py
           python3 tests/host/test_service_availability.py
+      # The phone firmware branch does not schedule the full host suite.
+      - name: Display link and Android performance hints
+        if: needs.plan.outputs.android == 'true' && needs.plan.outputs.host != 'true'
+        run: |
+          for test in displayrefreshtest framehinttest; do
+            c++ -std=gnu++20 -O2 -fno-exceptions -fno-rtti -pthread \
+              "tests/host/$test.cpp" -ldl -o "$RUNNER_TEMP/$test"
+            "$RUNNER_TEMP/$test"
+          done
       - name: Java unit tests
         if: needs.plan.outputs.android == 'true'
         run: |
