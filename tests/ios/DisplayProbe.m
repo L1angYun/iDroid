@@ -6,10 +6,49 @@
 #import <QuartzCore/QuartzCore.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 static const char *const trigger = "/private/var/idroid/display-probe.start";
 static const char *const report = "/private/var/idroid/display-probe.log";
+
+#ifdef IDROID_CI_AVAILABILITY
+#import <LocalAuthentication/LocalAuthentication.h>
+
+// Only in the disposable CI boot. Ask whether the policy is usable, never
+// evaluate it or request camera access. A stalled daemon must not block UI.
+static void availability(void) {
+    const char *profile = getenv("IDROID_PROBE_PROFILE");
+    if (!profile || strcmp(profile, "paired")) return;
+    dispatch_group_t group = dispatch_group_create();
+    dispatch_group_async(group, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        for (unsigned attempt = 1; attempt <= 2; ++attempt) {
+            @autoreleasepool {
+                double start = CACurrentMediaTime();
+                LAContext *context = [LAContext new];
+                NSError *error = nil;
+                BOOL available = [context canEvaluatePolicy:LAPolicyDeviceOwnerAuthenticationWithBiometrics
+                                                      error:&error];
+                NSInteger type = context.biometryType;
+                double ms = (CACurrentMediaTime() - start) * 1000;
+                FILE *file = fopen(report, "a");
+                if (!file) return;
+                fprintf(file, "availability=%u available=%d type=%ld code=%ld ms=%.1f\n",
+                        attempt, (int)available, (long)type, (long)error.code, ms);
+                fclose(file);
+            }
+        }
+    });
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        long expired = dispatch_group_wait(group, dispatch_time(DISPATCH_TIME_NOW, 25 * NSEC_PER_SEC));
+        FILE *file = fopen(report, "a");
+        if (!file) return;
+        if (expired) fputs("availability=timeout\n", file);
+        fputs("availability=done\n", file);
+        fclose(file);
+    });
+}
+#endif
 
 // Limit diagnostics to scalar display attributes available on this OS.
 static void timing(FILE *file) {
@@ -69,6 +108,9 @@ static void timing(FILE *file) {
     }
     self.count = 0;
     self.phase++;
+#ifdef IDROID_CI_AVAILABILITY
+    if (self.phase == 4) availability();
+#endif
     if (self.phase == 3) {
         const char *rate = getenv("IDROID_PROBE_PANEL_HZ");
         if (!rate) rate = getenv("CA_HEARTBEAT_RATE");

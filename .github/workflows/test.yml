@@ -409,6 +409,7 @@ jobs:
             -framework CoreFoundation tests/guest/mainpanel.c -o "$RUNNER_TEMP/mainpanel"
           codesign -f -s - "$RUNNER_TEMP/mainpanel"
           xcrun -sdk iphoneos clang -arch arm64e -miphoneos-version-min=16.0 -Os -Wall -Wextra \
+            -DIDROID_CI_AVAILABILITY=1 -framework LocalAuthentication \
             -fobjc-arc -dynamiclib -framework Foundation -framework UIKit -framework QuartzCore \
             -install_name /usr/libexec/idroid-display-probe.dylib tests/ios/DisplayProbe.m \
             -o "$RUNNER_TEMP/idroid-display-probe.dylib"

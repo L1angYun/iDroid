@@ -63,21 +63,25 @@ for variant in "${variants[@]}"; do
     echo "Guest timing: $variant (120 Hz, 1200x2608@3)"
     status=0
     "${isolated[@]}" bash -c '
-        report=$1; shift
+        report=$1; profile=$2; shift 2
         "$@" &
         guest=$!
         for ((i=0; i<180; i++)); do
-            if [[ -s $report ]] && grep -q "^request=peak " "$report"; then exit 0; fi
+            if [[ -s $report ]] && grep -q "^request=peak " "$report"; then
+                if [[ $profile != paired ]] || grep -q "^availability=done$" "$report"; then exit 0; fi
+            fi
             if ! kill -0 "$guest" 2>/dev/null; then wait "$guest"; exit $?; fi
             sleep 1
         done
         exit 124
-      ' _ "$report" "${kernel[@]}" "${opts[@]}" --log frames --system-env CA_DISABLE_ASYNCHRONOUS=1 \
+      ' _ "$report" "$variant" "${kernel[@]}" "${opts[@]}" --log frames --system-env CA_DISABLE_ASYNCHRONOUS=1 \
       --only SpringBoard --guest-env IDROID_PROBE_PANEL_HZ=120 \
+      --guest-env "IDROID_PROBE_PROFILE=$variant" \
       --guest-env "DYLD_INSERT_LIBRARIES=/usr/libexec/$probe" /sbin/launchd >"$log" 2>&1 || status=$?
     grep -oE 'display query: [A-Za-z0-9 ,]+' "$log" | sort -u || :
     if [[ -s $report ]]; then
         grep -E '^(ready$|heartbeat=|screen_max=|display_[A-Za-z]+=|request=)' "$report" | head -25 || :
+        grep -E '^availability=' "$report" || :
     fi
     if [[ $status != 0 ]] || ! grep -qs "^heartbeat=$beat " "$report" || ! grep -qs '^screen_max=' "$report" ||
        ! grep -qs '^request=default ' "$report" || ! grep -qs '^request=peak ' "$report"; then
@@ -85,6 +89,12 @@ for variant in "${variants[@]}"; do
         grep -E '^(ikernel: |unshare: |setpriv: )' "$log" | cut -c1-150 | tail -12 || :
         failed=1
     elif [[ $variant == paired ]]; then
+        if grep -qs '^availability=.* available=1 ' "$report"; then
+            echo "::error::Biometrics unexpectedly available on an empty guest"
+            failed=1
+        elif ! grep -qs '^availability=2 ' "$report"; then
+            echo "::warning::The biometric capability check did not finish both queries"
+        fi
         for expected in '^screen_max=120 ' '^display_currentMode=120$' '^display_preferredMode=120$' '^display_minimumFrameDuration=2$'; do
             if ! grep -qE "$expected" "$report"; then
                 echo "::error::Missing paired-clock mode readback: $expected"
