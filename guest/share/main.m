@@ -4,6 +4,7 @@
 #import <ImageIO/ImageIO.h>
 #include <unistd.h>
 #ifndef SHARE_EXTENSION
+#import <CoreNFC/CoreNFC.h>
 #import <FileProvider/FileProvider.h>
 #import "FolderRegistration.h"
 #endif
@@ -32,6 +33,30 @@ static NSString *text(NSString *zh, NSString *en) {
 @interface ShareController : UIViewController <UIDocumentPickerDelegate>
 @end
 
+#ifndef SHARE_EXTENSION
+@interface ShareController () <NFCNDEFReaderSessionDelegate>
+- (void)cancelScan;
+@end
+
+// Treat the tag as untrusted text. Never launch its URLs or hand its data to the installer.
+static NSString *recordText(NFCNDEFPayload *record) {
+  NSString *value = nil;
+  if (record.typeNameFormat == NFCTypeNameFormatNFCWellKnown) {
+    NSLocale *locale = nil;
+    value = [record wellKnownTypeTextPayloadWithLocale:&locale] ?: [record wellKnownTypeURIPayload].absoluteString;
+  } else if (record.typeNameFormat == NFCTypeNameFormatAbsoluteURI) {
+    value = [[NSString alloc] initWithData:record.type encoding:NSUTF8StringEncoding];
+  } else if (record.typeNameFormat == NFCTypeNameFormatMedia) {
+    NSString *mime = [[NSString alloc] initWithData:record.type encoding:NSASCIIStringEncoding];
+    if ([mime.lowercaseString isEqual:@"text/plain"])
+      value = [[NSString alloc] initWithData:record.payload encoding:NSUTF8StringEncoding];
+  }
+  if (value.length) return value;
+  return [NSString stringWithFormat:text(@"NDEF 记录 · %lu 字节", @"NDEF record · %lu bytes"),
+      (unsigned long)record.payload.length];
+}
+#endif
+
 @implementation ShareController {
   UILabel *title, *detail;
   UIImageView *icon;
@@ -39,7 +64,9 @@ static NSString *text(NSString *zh, NSString *en) {
 #ifdef SHARE_EXTENSION
   BOOL dismissed;
 #else
-  UIButton *connectFolder;
+  UIButton *connectFolder, *scanButton;
+  NFCNDEFReaderSession *reader;
+  NSString *scanResult;
 #endif
   NSString *request, *part, *filename, *job, *bundle;
   NSTimer *timer;
@@ -86,6 +113,10 @@ static NSString *text(NSString *zh, NSString *en) {
   [connectFolder addTarget:self action:@selector(connect) forControlEvents:UIControlEventTouchUpInside];
   [stack addArrangedSubview:connectFolder];
   if (UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPhone) {
+    scanButton = [UIButton buttonWithType:UIButtonTypeSystem];
+    [scanButton setTitle:text(@"扫描 NFC 标签", @"Scan NFC tag") forState:UIControlStateNormal];
+    [scanButton addTarget:self action:@selector(scanTag) forControlEvents:UIControlEventTouchUpInside];
+    [stack addArrangedSubview:scanButton];
     UILabel *clipboard = [UILabel new];
     clipboard.font = [UIFont preferredFontForTextStyle:UIFontTextStyleFootnote];
     clipboard.textColor = UIColor.secondaryLabelColor;
@@ -151,6 +182,9 @@ static NSString *text(NSString *zh, NSString *en) {
 }
 
 - (void)dealloc {
+#ifndef SHARE_EXTENSION
+  [reader invalidateSession];
+#endif
   if (part) [NSFileManager.defaultManager removeItemAtPath:part error:nil];
 }
 
@@ -163,7 +197,7 @@ static NSString *text(NSString *zh, NSString *en) {
 #else
   icon.superview.hidden = YES;
   icon.image = nil;
-  connectFolder.hidden = NO;
+  connectFolder.hidden = scanButton.hidden = NO;
   title.text = @"iDroid";
   detail.text = @"IPA / TIPA";
   closeButton.hidden = YES;
@@ -199,12 +233,81 @@ static NSString *text(NSString *zh, NSString *en) {
   }];
 }
 #else
+- (void)resetScan {
+  reader = nil;
+  scanResult = nil;
+  primary.enabled = connectFolder.enabled = YES;
+  [scanButton setTitle:text(@"扫描 NFC 标签", @"Scan NFC tag") forState:UIControlStateNormal];
+  detail.text = @"IPA / TIPA";
+}
+
+- (void)cancelScan {
+  if (!reader) return;
+  NFCNDEFReaderSession *session = reader;
+  [self resetScan];
+  [session invalidateSession];
+}
+
+- (void)scanTag {
+  if (reader) { [self cancelScan]; return; }
+  if (!NFCNDEFReaderSession.readingAvailable) {
+    detail.text = text(@"NFC 不可用。请确认安卓设备支持并已开启 NFC。",
+                       @"NFC is unavailable. Check that your Android device supports NFC and has it turned on.");
+    return;
+  }
+  reader = [[NFCNDEFReaderSession alloc] initWithDelegate:self queue:dispatch_get_main_queue()
+                                invalidateAfterFirstRead:YES];
+  if (!reader) {
+    detail.text = text(@"无法开始扫描，请重试。", @"Could not start scanning. Try again.");
+    return;
+  }
+  primary.enabled = connectFolder.enabled = NO;
+  [scanButton setTitle:text(@"取消扫描", @"Cancel scan") forState:UIControlStateNormal];
+  detail.text = text(@"将手机背面靠近 NDEF 标签。", @"Hold the back of your phone near an NDEF tag.");
+  reader.alertMessage = detail.text;
+  [reader beginSession];
+}
+
+- (void)readerSession:(NFCNDEFReaderSession *)session didDetectNDEFs:(NSArray<NFCNDEFMessage *> *)messages {
+  if (reader != session) return;
+  NSMutableString *preview = [NSMutableString string];
+  for (NFCNDEFMessage *message in messages) {
+    for (NFCNDEFPayload *record in message.records) {
+      if (preview.length) [preview appendString:@"\n\n"];
+      [preview appendString:recordText(record)];
+      if (preview.length > 2048) {
+        NSUInteger end = [preview rangeOfComposedCharacterSequenceAtIndex:2048].location;
+        scanResult = [[preview substringToIndex:end] stringByAppendingString:@"…"];
+        return;
+      }
+    }
+  }
+  scanResult = preview.length ? preview : text(@"未找到 NDEF 记录。", @"No NDEF records found.");
+}
+
+- (void)readerSession:(NFCNDEFReaderSession *)session didInvalidateWithError:(NSError *)error {
+  if (reader != session) return;
+  NSString *result = scanResult;
+  [self resetScan];
+  if (error.code == NFCReaderSessionInvalidationErrorUserCanceled) return;
+  if (!result || error.code != NFCReaderSessionInvalidationErrorFirstNDEFTagRead) {
+    detail.text = error.code == NFCReaderSessionInvalidationErrorSessionTimeout
+        ? text(@"扫描超时，请重试。", @"Scan timed out. Try again.")
+        : text(@"读取失败。请检查安卓 NFC 设置并重试。", @"Read failed. Check Android NFC settings and try again.");
+    return;
+  }
+  UIAlertController *alert = [UIAlertController alertControllerWithTitle:text(@"NFC 标签", @"NFC tag")
+      message:result preferredStyle:UIAlertControllerStyleAlert];
+  [alert addAction:[UIAlertAction actionWithTitle:text(@"完成", @"Done") style:UIAlertActionStyleDefault handler:nil]];
+  [self presentViewController:alert animated:YES completion:nil];
+}
+
 - (void)connect {
-  connectFolder.enabled = primary.enabled = NO;
+  scanButton.enabled = connectFolder.enabled = primary.enabled = NO;
   detail.text = text(@"正在连接…", @"Connecting…");
   void (^finish)(NSString *, NSError *) = ^(NSString *step, NSError *error) {
     dispatch_async(dispatch_get_main_queue(), ^{
-      self->connectFolder.enabled = self->primary.enabled = YES;
+      self->scanButton.enabled = self->connectFolder.enabled = self->primary.enabled = YES;
       if (error) {
         NSString *reason = error.localizedFailureReason ?: error.userInfo[NSDebugDescriptionErrorKey] ?: error.localizedDescription;
         self->detail.text = [NSString stringWithFormat:@"%@ · %@ %ld\n%@", step, error.domain, (long)error.code, reason];
@@ -268,7 +371,7 @@ static NSString *text(NSString *zh, NSString *en) {
 }
 - (void)preparing {
 #ifndef SHARE_EXTENSION
-  connectFolder.hidden = YES;
+  connectFolder.hidden = scanButton.hidden = YES;
 #endif
   icon.superview.hidden = YES;
   title.text = text(@"正在读取安装包", @"Preparing file");
@@ -444,7 +547,13 @@ static NSString *text(NSString *zh, NSString *en) {
   self.window.rootViewController = [ShareController new];
   [self.window makeKeyAndVisible];
 }
-- (void)sceneDidDisconnect:(UIScene *)scene { self.window = nil; }
+- (void)sceneDidEnterBackground:(UIScene *)scene {
+  [(ShareController *)self.window.rootViewController cancelScan];
+}
+- (void)sceneDidDisconnect:(UIScene *)scene {
+  [(ShareController *)self.window.rootViewController cancelScan];
+  self.window = nil;
+}
 @end
 int main(int argc, char **argv) {
   @autoreleasepool { return UIApplicationMain(argc, argv, nil, NSStringFromClass(InstallDelegate.class)); }

@@ -1,0 +1,10 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="nfc_title">Allow NFC scanning?</string>
+    <string name="nfc_request">The iOS app with the following ID wants to read nearby NFC tags.\n\n%1$s\n\nFor up to 60 seconds, the app will receive the NDEF contents of each tag you scan. Contactless payments on Android may be unavailable during scanning.</string>
+    <string name="nfc_allow">Allow once</string>
+    <string name="nfc_reading">Ready to scan</string>
+    <string name="nfc_hold">Hold a tag near the NFC antenna. Only tags with NDEF messages can be read.\n\n%1$s</string>
+    <string name="nfc_count">Scanned %1$d. Hold another tag near the NFC antenna or stop scanning.\n\n%2$s</string>
+    <string name="nfc_stop">Stop</string>
+</resources>

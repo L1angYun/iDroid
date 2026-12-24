@@ -20,3 +20,6 @@ fi
 if [ -f build/guest-installer/idroid-sensors.dylib ]; then
   dput build/guest-installer/idroid-sensors.dylib "$D/root/usr/libexec/idroid-sensors.dylib"
 fi
+if [ -f build/guest-installer/idroid-nfc.dylib ]; then
+  dput build/guest-installer/idroid-nfc.dylib "$D/root/usr/libexec/idroid-nfc.dylib"
+fi

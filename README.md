@@ -46,14 +46,22 @@ Apple's other systems are built on the same kernel, so iDroid runs them too: see
 
 | System | Device | Status | Download | Free storage |
 | --- | --- | --- | --- | --- |
-| **iOS 27.2.1** | iPhone 14 | Default, the most complete | 11 GB | 50 GB |
+| **iOS 27.3.1** | iPhone 18 Pro Max | Default in this branch, experimental | 12.29 GB | 55 GB |
+| **iOS 27.2.1** | iPhone 14 | Existing installations | 11 GB | 50 GB |
 | **iPadOS 27.2.1** | iPad mini (6th generation) | Supported | 10.5 GB | 50 GB |
 | **macOS 27.2.1** | MacBook Air (M1) | Experimental | 14 GB | 65 GB |
 | **watchOS 27.2** | Apple Watch Series 9 | Experimental | 5 GB | 24 GB |
 | **tvOS 27.3** ([guide](docs/tvos.md)) | Apple TV 4K | Experimental | 5 GB | 26 GB |
 | **HomeView Software 27.3** ([guide](docs/homeview.md)) | Apple HomeView | Experimental | 7.4 GB | 29 GB |
 
-Choose one on the welcome screen, and add others later in **Settings → Device**. The app
+New iPhone installations use the [24C101 restore image](https://updates.cdn-apple.com/2026FallFCS/0c005b40-e91c-4d78-a2d3-0f4a00b8c40e/iPhone19,2,iPhone19,3,iPhone19,7_27.3.1_24C101_Restore.ipsw)
+and the iPhone19,3 device tree. The full local IPSW is 14.08 GB. Existing iPhone 14
+installations keep their system and data. The two phones share one installation slot.
+The new build uses generic cache preparation. It has no validated CPU rendering patches
+or Bluetooth transport for 24C101. Use a supported GPU. Booting this image on a phone
+still needs verification.
+
+Choose a system on the welcome screen, and add others later in **Settings → Device**. The app
 downloads and prepares each of them on the phone. They are installed side by side, each with
 its own apps and data, and one runs at a time. In the experimental ones, some system services
 and apps do not work yet.
@@ -118,13 +126,14 @@ The in-app setup guide checks your device automatically. See
 | **Processor** | arm64 with LSE atomics |
 | **Kernel** | Linux 4.19+ without pointer authentication. With it, Linux 5.13+ or a kernel with PAC key control backported (e.g. Android 5.10 GKI). |
 | **Memory** | 6 GB RAM for iOS, 8 GB recommended. Support for 4 GB is experimental. Enable memory expansion if available. |
-| **Free storage** | 50 GB free for iOS (less when using a local IPSW file), 24 to 65 GB for [the other systems](#supported-systems) |
+| **Free storage** | 55 GB free for iOS (less when using a local IPSW file), 24 to 65 GB for [the other systems](#supported-systems) |
 | **GPU** | Android 11 or later and a supported GPU ([KNOWN-ISSUES.md](KNOWN-ISSUES.md#gpu)). Other devices are not supported: iOS starts there only once you choose CPU rendering, which is slow. |
-| **Firmware** | iOS 27.2.1 for iPhone 14, or [another system's](#supported-systems), downloaded from Apple's servers during setup (Apple's software, under Apple's license; complying with that license is up to you) |
+| **Firmware** | iOS 27.3.1 for iPhone 18 Pro Max, or [another system's](#supported-systems), downloaded from Apple's servers during setup (Apple's software, under Apple's license; complying with that license is up to you) |
 
 ## Getting started
 
-1. Download the latest `iDroid-*.apk` from
+1. For this branch, [build from source](docs/building.md) including
+   `scripts/build-installer.sh`. For upstream builds, download the latest `iDroid-*.apk` from
    [Releases](https://github.com/tiann/iDroid/releases/latest), install it, and open it.
    Untested builds of the latest code, made at every change, are the
    [beta](https://github.com/tiann/iDroid/releases/tag/beta) pre-release; turn on
@@ -133,7 +142,7 @@ The in-app setup guide checks your device automatically. See
    - **Check device:** checks processor, kernel, memory, storage, and GPU.
    - **Allow processes:** lifts Android's child-process ("phantom process") limit
      (Developer options on Android 13+, ADB on Android 12) and allows background running.
-   - **Get firmware:** downloads the required firmware (~11 GB for iOS, resumable) from
+   - **Get firmware:** downloads the required firmware (~12.29 GB for iOS, resumable) from
      Apple's servers, or lets you pick a firmware file already on your phone.
    - **Prepare:** unpacks and prepares the firmware on the phone (about two minutes).
 3. **Boot.** The first boot of iOS takes a few minutes at the Apple logo, like setting up a
@@ -153,6 +162,18 @@ iOS handles input methods and key repeat. Leaving the panel releases held keys.
 Unplugging the last keyboard removes it from iOS and restores software input.
 Android can reserve system shortcuts and some keyboards handle Fn internally. Lock lights
 can follow iOS only when Android exposes them as individually controllable lights.
+
+### NFC tags on iPhone (experimental)
+
+Turn on NFC in Android. In **Settings → Apps and files**, install or update **iDroid
+Assistant**. Open the assistant in iOS, tap **Scan NFC tag**, approve the Android
+prompt, then hold an NDEF tag near the phone. The assistant displays text and links
+without opening them. The session ends on the first read, cancellation, timeout or
+leaving the foreground. Android contactless payments may pause during scanning.
+
+The [NDEF reader adapter](docs/architecture.md#nfc-tag-reading) also supports eligible
+iPhone apps using `NFCNDEFReaderSession`. It is read-only. Raw tag commands, writing,
+card emulation and Apple Pay are outside its scope.
 
 ### External mice
 
@@ -220,7 +241,7 @@ docker run --rm -it \
 ```
 
 The image contains no Apple firmware: on first start, it downloads the required iOS
-firmware (~11 GB) from Apple's servers into the `idroid-data` volume and prepares the
+firmware (~12.29 GB for iPhone19,3) from Apple's servers into the `idroid-data` volume and prepares the
 rootfs; subsequent runs reuse that volume. Once booted, open http://127.0.0.1:8080 for the
 interactive web viewer. See [Dockerfile](Dockerfile) and
 [docker-compose.yml](docker-compose.yml) to build locally or mount optional guest

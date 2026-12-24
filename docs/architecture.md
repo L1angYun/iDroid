@@ -53,7 +53,7 @@ preparation step, compiled both as `libfwprep.so` for the Android app and as a h
 
 1. **Firmware download / import (`SetupActivity`, `FirmwareDownload.java`).** The app
    downloads the IPSW members it needs (the device tree, the System volume, the OS cryptex
-   and the small App cryptex — ~11 GB) from Apple's CDN via HTTP byte ranges, resumable and verified against
+   and the small App cryptex, ~12.29 GB for iPhone19,3) from Apple's CDN via HTTP byte ranges, resumable and verified against
    the ZIP's CRCs, into `files/firmware/` (or reads them directly from a local IPSW on the
    phone). For the Apple TV, which has no IPSW, it downloads the whole OTA update
    ([tvOS](tvos.md)).
@@ -84,7 +84,8 @@ preparation step, compiled both as `libfwprep.so` for the Android app and as a h
    limit is too low, the loader patches individual pages instead. An older cache has
    lost that distinction, so the loader only looks for those moves in the pure text
    of libSystem components and the Objective-C runtime. Incremental cache patches
-   leave existing indexes intact.
+   leave existing indexes intact. The iPhone 18 Pro Max image (24C101) gets generic
+   cache preparation only. Patches for the old 24B156 addresses are excluded.
 4. **IOKit registry (`fwprep registry`).** Compiles the device tree into
    `System/Library/Caches/idroid/registry.bin`. The app refreshes older registries at boot.
    For local IPSW installs without a retained tree, fwprep updates the battery and motion
@@ -390,6 +391,34 @@ benchmarking, and [docs/gpu/README.md](gpu/README.md) for driver workaround deep
   the root; the guest daemon `dev.idroid.installd` (`guest/installer/idroid-installd.m`)
   creates its containers, moves it in, and triggers an app database rebuild so it appears on
   the last Home Screen page. Only unencrypted apps run (App Store downloads are encrypted).
+
+### NFC tag reading
+
+The phone uses Android [reader mode](https://developer.android.com/reference/android/nfc/NfcAdapter#enableReaderMode(android.app.Activity,android.nfc.NfcAdapter.ReaderCallback,int,android.os.Bundle))
+for NFC-A, B, F and V tags with an NDEF message. The adapter in `guest/panel/Nfc.m`
+implements the read side of [NFCNDEFReaderSession](https://developer.apple.com/documentation/corenfc/nfcndefreadersession).
+The iPhone app needs a nonempty `NFCReaderUsageDescription`, an application identifier
+and a retained `com.apple.developer.nfc.readersession.formats` entitlement containing
+`TAG` or `NDEF`. Re-signing can remove these. The kernel loads the adapter only for
+eligible app executables, preserving explicit developer overrides. Apple's hardware
+daemon stays disabled. An app declaring these capabilities still needs Android user
+consent for each session. The identifier in the prompt is declared by the guest app.
+
+Opening `/dev/idroid-nfc-probe` or `/dev/idroid-nfc` connects to the panel's private
+`nfc.sock`. The kernel checks the caller again, sends one operation byte (1 for a
+probe, 2 for scanning), then a one-byte length and the application identifier.
+Both endpoints check the Android UID. The host replies with signed big-endian 32-bit
+frames. Zero indicates availability or reader activation, positive values prefix
+one NDEF message of at most 65,536 bytes. Negative values end the session
+(−1 unavailable, −2 cancelled, −3 timeout, −4 busy). Only the scan operation
+shows the Android prompt. Approval expires after 30 seconds and scanning after
+60 seconds. Each tag is a read-only snapshot. Closing the socket releases the reader.
+
+To test on an NFC phone, install the updated assistant and read a text tag and a URI
+tag in separate sessions. Verify that URLs stay closed. Repeat with NFC off, deny the
+prompt, lock the phone and leave the app mid-scan. Each new scan should require fresh
+consent. An app using multiple reads should receive successive tags until cancellation
+or timeout. An ordinary app without the entitlement should get no reader.
 
 ### Bluetooth discovery, pairing and GATT
 

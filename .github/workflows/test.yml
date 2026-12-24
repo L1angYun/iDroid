@@ -19,8 +19,8 @@
 # triage) with the runner's Node.
 #
 # `guest` runs the guest tests (scripts/test-guest.sh) on the firmware, which the runner
-# makes itself as a phone does: the IPSW from Apple's servers (the app's FirmwareDownload.java
-# has the same address), then `fwprep install`. Nothing of the firmware is kept after the run,
+# makes itself from the iPhone 14 IPSW used by the pinned CPU overlay and poster tests.
+# Nothing of the firmware is kept after the run,
 # neither as an artifact nor in a cache.
 #
 # `guest-build` builds those tests on a Mac, and the ABI tests (tests/abi) for the Mac as
@@ -57,7 +57,7 @@ permissions:
 env:
   NDK_VERSION: 29.0.14206865
   XCODE_VERSION: "27.2"
-  IPSW_URL: https://updates.cdn-apple.com/2026FallFCS/c88fcdd7-5c0b-4f57-81f3-42fc081327fc/iPhone14,7_27.2.1_24B156_Restore.ipsw
+  LEGACY_IPSW_URL: https://updates.cdn-apple.com/2026FallFCS/c88fcdd7-5c0b-4f57-81f3-42fc081327fc/iPhone14,7_27.2.1_24B156_Restore.ipsw
 
 jobs:
   plan:
@@ -187,6 +187,7 @@ jobs:
           mkdir -p build/host/java-classes
           javac --release 8 -encoding UTF-8 -Xlint:all -Xlint:-options -d build/host/java-classes \
             app/src/dev/idroid/panel/PhoneDisplay.java tests/android/PhoneDisplayTest.java \
+            app/src/dev/idroid/panel/NfcProtocol.java tests/android/NfcProtocolTest.java \
             app/src/dev/idroid/panel/AudioCatchUp.java tests/android/AudioCatchUpTest.java \
             app/src/dev/idroid/panel/RealPath.java \
             app/src/dev/idroid/panel/SileoBootstrap.java app/src/dev/idroid/panel/SileoDownload.java \
@@ -242,7 +243,7 @@ jobs:
             app/src/dev/idroid/panel/LockScreen.java tests/android/LockScreenTest.java \
             app/src/dev/idroid/panel/CellularMapping.java tests/android/CellularMappingTest.java
           for cls in SileoBootstrapTest PhoneDisplayTest AudioCatchUpTest PosterCacheTest IconCacheTest MacDesktopTest ScrollPacingTest MacKeyMapTest \
-                     ExternalTrackpadTest AvcProtocolTest BluetoothDiscoveryTest BluetoothAttributesTest \
+                     NfcProtocolTest ExternalTrackpadTest AvcProtocolTest BluetoothDiscoveryTest BluetoothAttributesTest \
                      BluetoothSinkTest BluetoothHandoffTest TorchLinkTest FirmwareChunkLogTest \
                      FirmwareConnectionsTest IpaSpaceTest IpaPayloadTest \
                      InstallJobsTest MotionAxesTest BundleAssetsTest FirmwareRangeTest PanelOutboxTest PanelOutputTest \
@@ -564,13 +565,13 @@ jobs:
           fi
           time aria2c -x 8 -s 8 -k 16M --file-allocation=none --max-tries=5 --retry-wait=3 \
             --console-log-level=warn --summary-interval=0 \
-            -d "$IDROID_LOCAL_DIR" -o fw.ipsw "$IPSW_URL"
+            -d "$IDROID_LOCAL_DIR" -o fw.ipsw "$LEGACY_IPSW_URL"
           ls -l "$IDROID_LOCAL_DIR/fw.ipsw"
       - name: Install the firmware
         run: |
           # fwprep prints a line of progress per file: only its steps and its end are shown.
           set -o pipefail
-          time build/host/fwprep install -local-ipsw -firmware "$IDROID_LOCAL_DIR/firmware" \
+          time build/host/fwprep install -device iPhone14,7 -local-ipsw -firmware "$IDROID_LOCAL_DIR/firmware" \
             -root "$IDROID_LOCAL_DIR/root" -ikernel "$PWD/build/android/ikernel" \
             < "$IDROID_LOCAL_DIR/fw.ipsw" 2>&1 | grep -v '^progress ' | tail -60
           rm -f "$IDROID_LOCAL_DIR/fw.ipsw"

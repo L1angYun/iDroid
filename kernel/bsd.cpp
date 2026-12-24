@@ -68,6 +68,7 @@
 #include "lock.h"
 #include "memobj.h"
 #include "open_guard.h"
+#include "panel_clients.h"
 #include "path.h"
 #include "rlimit.h"
 #include "sandbox.h"
@@ -974,6 +975,27 @@ Sys do_open(ThreadHost* th, int64_t dirfd, uint64_t p, int dflags, int mode) {
     if (codec == avc::kHevc && avc::active.aerial) required |= avc::kAerial;
     if (avc::active.mac) required |= avc::kSurfaces;
     return open_bridge(lflags | O_CLOEXEC, "avc.sock", 0, required);
+  }
+  if (!strcmp(host_path, "/dev/idroid-nfc") || !strcmp(host_path, "/dev/idroid-nfc-probe")) {
+    char identifier[256];
+    if (!identity::phone() || (lflags & O_ACCMODE) != O_RDONLY ||
+        !panel::nfc_client(g_exe_path, identifier)) return Sys::fail(d::EACCES_);
+    // NfcLink gets the caller from the executable, never from a guest-supplied
+    // prompt. Send the complete header before handing out the descriptor.
+    const uint8_t op = !strcmp(host_path, "/dev/idroid-nfc-probe") ? 1 : 2;
+    Sys link = open_bridge(O_CLOEXEC, "nfc.sock", op);
+    if (link.err) return link;
+    int fd = static_cast<int>(link.v0);
+    uint8_t size = static_cast<uint8_t>(strlen(identifier));
+    iovec parts[] = {{&size, 1}, {identifier, size}};
+    msghdr msg{};
+    msg.msg_iov = parts;
+    msg.msg_iovlen = 2;
+    if (sendmsg(fd, &msg, MSG_NOSIGNAL) != 1 + size) {
+      close(fd);
+      return Sys::fail(d::EIO_);
+    }
+    return link;
   }
   if (!strcmp(host_path, "/dev/idroid-folder")) {
     if ((lflags & O_ACCMODE) != O_RDWR || !folder_provider()) return Sys::fail(d::EACCES_);

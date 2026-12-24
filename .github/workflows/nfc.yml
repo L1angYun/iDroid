@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: NFC reader
+on:
+  push:
+    paths:
+      - 'guest/panel/Nfc*'
+      - 'guest/share/**'
+      - 'scripts/build-installer.sh'
+      - 'tests/host/nfcframetest.c'
+      - '.github/workflows/nfc.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ndef:
+    runs-on: macos-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check the reader protocol
+        run: |
+          cc -Wall -Wextra -Werror tests/host/nfcframetest.c -o "$RUNNER_TEMP/nfcframes"
+          "$RUNNER_TEMP/nfcframes"
+      - name: Compile the Core NFC adapter and the assistant
+        run: |
+          xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=16.0 -fobjc-arc -Wall \
+            -dynamiclib -framework Foundation -framework CoreNFC -framework UIKit \
+            guest/panel/Nfc.m -o "$RUNNER_TEMP/idroid-nfc.dylib"
+          xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=16.0 -fobjc-arc -Wall \
+            -fsyntax-only guest/share/main.m
+          plutil -lint guest/share/Info.plist guest/share/Install.entitlements

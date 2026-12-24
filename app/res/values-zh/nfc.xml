@@ -1,0 +1,10 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="nfc_title">允许扫描 NFC 标签吗？</string>
+    <string name="nfc_request">以下 ID 的 iOS 应用请求读取附近的 NFC 标签。\n\n%1$s\n\n本次扫描最长持续 60 秒，应用将收到你扫描的每个标签中的 NDEF 内容。扫描期间，安卓的非接触式支付可能暂时无法使用。</string>
+    <string name="nfc_allow">仅允许本次</string>
+    <string name="nfc_reading">准备扫描</string>
+    <string name="nfc_hold">请将标签靠近 NFC 感应区。仅支持读取包含 NDEF 消息的标签。\n\n%1$s</string>
+    <string name="nfc_count">已读取 %1$d 个标签。可继续靠近其他标签，或停止扫描。\n\n%2$s</string>
+    <string name="nfc_stop">停止</string>
+</resources>

@@ -1,0 +1,8 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<plist version="1.0"><dict>
+  <key>application-identifier</key><string>dev.idroid.install</string>
+  <key>com.apple.security.application-groups</key>
+  <array><string>group.dev.idroid.install.folder</string></array>
+  <key>com.apple.developer.nfc.readersession.formats</key>
+  <array><string>TAG</string></array>
+</dict></plist>

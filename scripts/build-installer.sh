@@ -56,8 +56,14 @@ xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=16.0 -O1 -Wall -fob
   -fapplication-extension -e _NSExtensionMain -framework Foundation -framework FileProvider \
   -framework UniformTypeIdentifiers guest/share/Folder.m guest/share/FolderLink.m -o "$folder/Folder"
 codesign -f -s - --entitlements guest/share/Folder.entitlements "$folder"
-build_share guest/clipboard/main.m -framework FileProvider -o "$app/Install"
-codesign -f -s - --entitlements guest/share/Folder.entitlements "$app"
+build_share guest/clipboard/main.m -framework FileProvider -framework CoreNFC -o "$app/Install"
+codesign -f -s - --entitlements guest/share/Install.entitlements "$app"
+
+# The assistant and sideloaded apps use the standard arm64 ABI.
+xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=16.0 -Os -fobjc-arc -Wall \
+  -dynamiclib -install_name /usr/libexec/idroid-nfc.dylib -framework Foundation -framework UIKit \
+  -framework CoreNFC guest/panel/Nfc.m -o "$O/idroid-nfc.dylib"
+codesign -f -s - "$O/idroid-nfc.dylib"
 
 # Phone motion adapter for Compass and Measure.
 xcrun -sdk iphoneos clang -arch arm64e -miphoneos-version-min=17.0 -Os -fobjc-arc -Wall -Werror \

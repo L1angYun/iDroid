@@ -32,6 +32,7 @@ public final class MainActivity extends Activity {
     private PanelLink link;
     private MicLink mic;
     private final BluetoothPower bluetooth = new BluetoothPower(this);
+    private NfcLink nfc;
     private MotionLink motionLink;
     private AudioLink sound;
     private CameraLink camera;
@@ -995,6 +996,7 @@ public final class MainActivity extends Activity {
                 @Override
                 public void onReceive(android.content.Context context, android.content.Intent intent) {
                     if (android.content.Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
+                        if (nfc != null) nfc.cancel();
                         lockEntryPending = true;
                         // Android's screen going off locks iOS too, where its Lock
                         // Screen is asked for; waking it is the return's work.
@@ -1151,6 +1153,7 @@ public final class MainActivity extends Activity {
         // 画中画和窗口焦点回调的顺序因系统而异，缩小时立即停止采集。
         if (mic != null) mic.focus(!small && resumed && hasWindowFocus());
         bluetooth.focus(resumed && hasWindowFocus() && !small);
+        if (small && nfc != null) nfc.cancel();
         if (panel == null) return;
         if (quickActions != null) quickActions.setActive(resumed && !small);
         // The panel and audio stay connected until onStop. Release capture while minimized.
@@ -1277,6 +1280,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onPause() {
         resumed = false;
+        if (nfc != null) nfc.cancel();
         pinAttemptedThisResume = false;
         bluetooth.focus(false);
         returnKey.cancel();
@@ -1290,6 +1294,12 @@ public final class MainActivity extends Activity {
         pendingQuickActions = false;
         if (quickActions != null) quickActions.setActive(false);
         super.onPause();
+    }
+
+    // The NFC confirmation window has its own focus while this activity stays resumed.
+    boolean nfcForeground() {
+        return phone && resumed && panel != null && panel.isPanelOn()
+                && !isInPictureInPictureMode() && !isFinishing() && !isDestroyed();
     }
 
     private final VolumeKeys volumeKeys = new VolumeKeys() {
@@ -1442,6 +1452,7 @@ public final class MainActivity extends Activity {
         else registerReceiver(ringerMode, ringer);
         if (external != null) external.start();
         if (Device.current(this) == Device.PHONE) motionLink = MotionLink.start(this);
+        if (phone) nfc = NfcLink.open(this);
         if (Device.current(this).ios()) LocationLink.start(this);  // while iDroid is in front (where the permission is granted)
         CellularLink.start(this);  // the same for the phone's SIM cards, where the user turned that on
         // What iOS puts in On My iPhone > Send to Android, in Download/iOS.
@@ -1736,6 +1747,7 @@ public final class MainActivity extends Activity {
         }
         unregisterLockReceiver();
         bluetooth.stop();
+        if (nfc != null) { nfc.close(); nfc = null; }
         if (mic != null) { mic.focus(false); mic = null; }
         View decor = getWindow().peekDecorView();
         if (decor != null) decor.removeCallbacks(releaseKeysIfUnfocused);
