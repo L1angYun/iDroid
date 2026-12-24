@@ -527,6 +527,37 @@ void test_sparse_resume() {
   check(fake.workload_increases.size() == 2, "a full idle gap consumes the sparse run");
 }
 
+void test_periodic_idle_updates() {
+  Fake fake;
+  g = &fake;
+  fake.threads = {101};
+  fake.guests = {{500, "SpringBoard"}};
+  FrameHint hint(seam_say, test_seams(), &fake);
+  hint.add_guest(500);
+  auto frame = [&](int gap_ms, bool boost, bool drawn = true, int work_ms = 2, int period_ms = 8) {
+    const size_t before = fake.workload_increases.size(), reports = fake.reports.size();
+    fake.now += gap_ms * 1000000LL;
+    hint.report(work_ms * 1000000LL, period_ms * 1000000LL, drawn);
+    const int64_t duration = (boost ? std::max(work_ms, period_ms * 3 / 2) : work_ms) * 1000000LL;
+    return fake.workload_increases.size() == before + (boost ? 2 : 0) &&
+           fake.reports.size() == reports + 2 &&
+           fake.reports[reports] == duration && fake.reports.back() == duration;
+  };
+  check(frame(0, false) && frame(1000, true), "the first frame after idle still wakes both sessions");
+  check(frame(970, false) && frame(1030, false) && frame(1000, false),
+        "confirmed light one-second updates report real work without repeated idle boosts");
+  check(frame(8, true) && frame(8, false) && frame(16, false),
+        "animation following periodic idle updates gets one fresh workload hint");
+  check(frame(1000, true) && frame(1000, false) && frame(1000, true, false) &&
+            frame(1000, true) && frame(1000, false),
+        "unconfirmed draws break the idle pattern without suppressing a timeout report");
+  check(frame(1000, true, true, 9) && frame(1000, true) && frame(1000, false),
+        "an over-target draw breaks the idle pattern and preserves its hint");
+  check(frame(4000, true) && frame(4000, true) && frame(1000, true) && frame(500, true) &&
+            frame(500, false) && frame(500, true, true, 2, 16),
+        "long pauses, changed cadence and changed refresh each keep the first wake hint");
+}
+
 void test_workload_increase_on_idle_resume() {
   Fake fake;
   g = &fake;
@@ -2320,6 +2351,7 @@ int main() {
   test_frame_threads_prioritized();
   test_workload_increase_on_idle_resume();
   test_sparse_resume();
+  test_periodic_idle_updates();
   test_vgpu_threads_above_host_and_workers();
   test_decoder_name();
   test_library_threads_excluded_at_all_counts();

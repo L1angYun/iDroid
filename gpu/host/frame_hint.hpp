@@ -354,9 +354,19 @@ class FrameHint {
     // most of the interval drawing is still work, so it breaks the idle run.
     const int64_t gap = last_report_at_ < 0 ? 0 : now - last_report_at_;
     const bool active = active_interval(gap);
-    const bool resume = gap > kIdleGapNs ||
+    // A clock ticking once a second crosses the idle threshold on every
+    // update. Keep the first wake, then treat matching light draws like the
+    // sparse updates above. Allow 1/8 jitter, but never learn long pauses,
+    // unconfirmed copies or draws that missed the session's target.
+    const bool tick = drawn && gap > kIdleGapNs && gap <= 2 * kSecondNs && actual_ns <= effective_target;
+    const bool repeated = tick && tick_period_ == period_ns &&
+        gap >= tick_gap_ - tick_gap_ / 8 && gap <= tick_gap_ + tick_gap_ / 8;
+    tick_gap_ = tick ? gap : 0;
+    tick_period_ = tick ? period_ns : 0;
+    const bool after_idle = gap > kIdleGapNs && !repeated;
+    const bool resume = after_idle ||
         (active && sparse_since_ >= 0 && last_report_at_ - sparse_since_ > kIdleGapNs);
-    if (gap <= 0 || active || gap > kIdleGapNs || busy_frame(gap, actual_ns))
+    if (gap <= 0 || active || after_idle || busy_frame(gap, actual_ns))
       sparse_since_ = -1;
     else if (sparse_since_ < 0)
       sparse_since_ = last_report_at_;
@@ -1109,6 +1119,7 @@ class FrameHint {
   int64_t threads_at_ = -1;     // when they were last read
   int64_t last_report_at_ = -1;
   int64_t sparse_since_ = -1;
+  int64_t tick_gap_ = 0, tick_period_ = 0;
   int64_t initial_target_ns_ = 0;
   int64_t target_ns_ = 0;
   int64_t since_ = 0;

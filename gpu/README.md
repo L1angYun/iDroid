@@ -447,6 +447,13 @@ under the hint too, in a second session (`the frame hint: a session of iOS's N t
 names the thread that gives the compositor's swaps and the main thread of each process spawned as
 an app (`kFrameThread`).
 
+After an idle gap the first frame requests extra headroom. For periodic
+light updates, such as a clock tick, only the first wake needs that hint.
+Two consecutive confirmed draws must each meet the session target with
+the same refresh period and similar gaps (over 250 ms, at most two seconds,
+within one eighth of the previous gap). The next burst of animation gets
+a fresh hint. Every draw still reaches the display and the work reports.
+
 An app's main thread can spend most of a refresh preparing a frame that the
 host then copies quickly. The guest session reports the maximum of the host
 duration, the busiest participating app main thread's CPU time, and the
