@@ -35,6 +35,7 @@
 
 #include "aks.h"
 #include "acm.h"
+#include "availability.h"
 #include "battery.h"
 #include "bluetooth.h"
 #include "carplay_touch.h"
@@ -5557,6 +5558,10 @@ bool serve(Kobj kind, const Request& rq, ReplySpec& out) {
       Value m;
       if (!parse_matching(ms, &m)) { out.ret = kIOReturnBadArgument; return true; }
       std::vector<uint64_t> found = match_all(m);
+      if (log_on(Log::kAvailability)) {
+        if (const Value* provider = m.get("IOProviderClass"))
+          availability::match(provider->s, !found.empty());
+      }
       ILOG(kMissing, "IOKit match %s -> %zu", describe(m).c_str(), found.size());
       if (rq.id == 2873 || rq.id == 2880) out.ports.push_back(found.empty() ? 0 : ipc::io_object_port(found[0]));
       else out.ports.push_back(ipc::kobject_port(Kobj::kIoIterator, g_iters.add(std::move(found))));
@@ -5578,8 +5583,10 @@ bool serve(Kobj kind, const Request& rq, ReplySpec& out) {
       std::vector<uint64_t> found;
       if (header.type != 102) found = match_all(m);
       ILOG(kMissing, "IOKit notification %s %s -> %zu", type.c_str(), describe(m).c_str(), found.size());
-      size_t index = g_iters.add(std::move(found));
       const Value* provider = m.get("IOProviderClass");
+      if (log_on(Log::kAvailability) && provider && header.type != 102)
+        availability::match(provider->s, !found.empty());
+      size_t index = g_iters.add(std::move(found));
       int hid = g_keyboards[0].node >= 0 ? g_keyboards[0].node :
                 g_mice[0].node >= 0 ? g_mice[0].node : g_gamepads[0].node;
       if (hid >= 0 && (!provider || conforms(g_nodes[hid], provider->s)) &&

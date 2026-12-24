@@ -61,6 +61,8 @@ for variant in "${variants[@]}"; do
     rm -f "$report" "$RUNNER_TEMP/display-mode"
     touch "${report%.log}.start"
     echo "Guest timing: $variant (120 Hz, 1200x2608@3)"
+    trace=frames
+    if [[ $variant == paired ]]; then trace=frames,availability; fi
     status=0
     "${isolated[@]}" bash -c '
         report=$1; profile=$2; shift 2
@@ -74,11 +76,14 @@ for variant in "${variants[@]}"; do
             sleep 1
         done
         exit 124
-      ' _ "$report" "$variant" "${kernel[@]}" "${opts[@]}" --log frames --system-env CA_DISABLE_ASYNCHRONOUS=1 \
+      ' _ "$report" "$variant" "${kernel[@]}" "${opts[@]}" --log "$trace" --system-env CA_DISABLE_ASYNCHRONOUS=1 \
       --only SpringBoard --guest-env IDROID_PROBE_PANEL_HZ=120 \
       --guest-env "IDROID_PROBE_PROFILE=$variant" \
       --guest-env "DYLD_INSERT_LIBRARIES=/usr/libexec/$probe" /sbin/launchd >"$log" 2>&1 || status=$?
     grep -oE 'display query: [A-Za-z0-9 ,]+' "$log" | sort -u || :
+    if [[ $variant == paired ]]; then
+        grep -E '^availability: (Preferences|coreauthd|biometrickitd|cameracaptured) [a-zA-Z0-9 +\-]+$' "$log" | head -24 || :
+    fi
     if [[ -s $report ]]; then
         grep -E '^(ready$|heartbeat=|screen_max=|display_[A-Za-z]+=|request=)' "$report" | head -25 || :
         grep -E '^availability=' "$report" || :

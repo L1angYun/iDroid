@@ -31,10 +31,18 @@ static void availability(void) {
                                                       error:&error];
                 NSInteger type = context.biometryType;
                 double ms = (CACurrentMediaTime() - start) * 1000;
+                const char *reason = "other";
+                if (available) reason = "available";
+                else if ([error.domain isEqualToString:LAErrorDomain]) {
+                    if (error.code == LAErrorBiometryNotEnrolled) reason = "not-enrolled";
+                    else if (error.code == LAErrorBiometryNotAvailable) reason = "unavailable";
+                    else if (error.code == LAErrorPasscodeNotSet) reason = "no-passcode";
+                }
                 FILE *file = fopen(report, "a");
                 if (!file) return;
-                fprintf(file, "availability=%u available=%d type=%ld code=%ld ms=%.1f\n",
-                        attempt, (int)available, (long)type, (long)error.code, ms);
+                fprintf(file, "availability=%u available=%d type=%ld code=%ld ms=%.1f face_id=%d reason=%s\n",
+                        attempt, (int)available, (long)type, (long)error.code, ms,
+                        (int)(type == LABiometryTypeFaceID), reason);
                 fclose(file);
             }
         }

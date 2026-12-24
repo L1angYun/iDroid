@@ -41,6 +41,7 @@
 #include <vector>
 
 #include "avc.h"
+#include "availability.h"
 #include "bluetooth.h"
 #include "video_surface.h"
 #include "bsd_aio.h"
@@ -349,6 +350,7 @@ Sys open_bridge(int flags, const char* name, uint8_t stream, unsigned decoder = 
 Sys open_camera(int flags, uint8_t stream) {
   if (strcmp(g_exe_path, "/usr/libexec/cameracaptured") || (flags & O_ACCMODE) != O_RDWR)
     return Sys::fail(d::EACCES_);
+  if (stream == 7 && log_on(Log::kAvailability)) availability::front_request();
   return open_bridge(flags, "camera.sock", stream);
 }
 
