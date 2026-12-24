@@ -31,6 +31,8 @@ import java.io.File;
 import java.io.FileDescriptor;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static dev.idroid.panel.NfcProtocol.*;
@@ -123,7 +125,7 @@ final class NfcLink {
                         continue;
                     }
                     Scan scan = new Scan(request.identifier);
-                    if (!current.compareAndSet(null, scan)) {
+                    if (!claim(scan)) {
                         peer.getOutputStream().write(status(BUSY));
                         continue;
                     }
@@ -142,9 +144,26 @@ final class NfcLink {
         }
     }
 
+    // A guest can immediately reopen from its invalidation callback, before the
+    // old socket's hangup reaches the UI. Wait only on this listener thread.
+    private boolean claim(Scan next) {
+        Scan previous = current.get();
+        if (previous != null) {
+            try {
+                previous.released.await(100, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+        return !closed && current.compareAndSet(null, next);
+    }
+
     private final class Scan {
         private final String identifier;
         private final Replies replies = new Replies();
+        private final CountDownLatch released = new CountDownLatch(1);
+        private final long focusDeadline = SystemClock.elapsedRealtime() + 350;
         private final Runnable check = this::check;
         // Prompt, reader ownership and timers belong to the UI thread.
         private Dialogs.Modal dialog;
@@ -187,7 +206,13 @@ final class NfcLink {
 
         private void confirm() {
             if (current.get() != this) return;
-            if (!foreground() || !activity.hasWindowFocus()) { finish(CANCELLED); return; }
+            if (!foreground()) { finish(CANCELLED); return; }
+            // Dismissing the previous dialog restores activity focus asynchronously.
+            if (!activity.hasWindowFocus()) {
+                if (SystemClock.elapsedRealtime() < focusDeadline) ui.postDelayed(this::confirm, 16);
+                else finish(CANCELLED);
+                return;
+            }
             if (enabled() == null) { finish(UNAVAILABLE); return; }
             expires = SystemClock.elapsedRealtime() + 30000;
             dialog = Dialogs.builder(activity).setTitle(R.string.nfc_title)
@@ -264,6 +289,7 @@ final class NfcLink {
                 reader = null;
             }
             if (dialog != null) dialog.dismiss();
+            released.countDown();
         }
     }
 }

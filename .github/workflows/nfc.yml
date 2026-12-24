@@ -18,18 +18,21 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - name: Check the reader protocol
         run: |
           cc -Wall -Wextra -Werror tests/host/nfcframetest.c -o "$RUNNER_TEMP/nfcframes"
           "$RUNNER_TEMP/nfcframes"
-      - name: Compile the Core NFC adapter and the assistant
+      - name: Build the Core NFC adapter and the assistant with the packaging script
         run: |
-          xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=16.0 -fobjc-arc -Wall \
-            -dynamiclib -framework Foundation -framework CoreNFC -framework UIKit \
-            guest/panel/Nfc.m -o "$RUNNER_TEMP/idroid-nfc.dylib"
-          xcrun --sdk iphoneos clang -arch arm64 -miphoneos-version-min=16.0 -fobjc-arc -Wall \
-            -fsyntax-only guest/share/main.m
+          if [[ -d /Applications/Xcode_27.2.app ]]; then
+            export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
+          fi
           plutil -lint guest/share/Info.plist guest/share/Install.entitlements
+          scripts/build-installer.sh
+          codesign --verify build/guest-installer/idroid-nfc.dylib
+          app=build/guest-installer/share/Payload/Install.app
+          codesign --verify --deep "$app"
+          codesign -d --entitlements - "$app" | plutil -p - | grep -F com.apple.developer.nfc.readersession.formats
