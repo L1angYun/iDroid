@@ -10,6 +10,9 @@
 
 namespace idroid {
 void logf(const char*, ...) {}
+namespace shm {
+void futex_wake_all(std::atomic<uint32_t>*) {}
+}
 }  // namespace idroid
 
 namespace cpu_topo = idroid::cpu_topo;
@@ -40,6 +43,35 @@ static bool has_exact_cpus(const cpu_set_t& set, std::initializer_list<int> want
 }
 
 int main() {
+  {
+    std::atomic<uint32_t> deadline{0};
+    home_cores::until = &deadline;
+    home_cores::primary_touch(0);
+    check(deadline != 0, "touch placement begins on contact");
+    home_cores::swap_begin();
+    check(deadline == 0, "the first swap ends touch placement");
+    home_cores::primary_touch(2);
+    check(deadline == 0, "ordinary touch placement does not restart on lift");
+
+    home_cores::on_release = true;
+    home_cores::primary_touch(0);
+    home_cores::primary_touch(1);
+    check(deadline == 0, "release placement leaves dragging alone");
+    const uint32_t start = home_cores::now_ms();
+    home_cores::primary_touch(2);
+    const uint32_t when = deadline.load();
+    check(when && when - start >= 79 && int32_t(when - home_cores::now_ms()) <= 80,
+          "a short tap gives the transition its own bounded window");
+    home_cores::swap_begin();
+    check(when && deadline == when, "an unrelated swap cannot cancel or extend release placement");
+    check(!home_cores::remaining(when, when), "the window expires even if nothing draws");
+    home_cores::primary_touch(0);
+    check(deadline == 0, "a new touch stops the previous release window");
+    home_cores::primary_touch(3);
+    check(deadline == 0, "cancellation starts no new window");
+    home_cores::on_release = false;
+    home_cores::until = nullptr;
+  }
   {
     check(!home_cores::before_clone().owns_lock(), "no placement lock without a watcher");
     home_cores::Placement state;

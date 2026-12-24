@@ -3504,8 +3504,7 @@ void touch_from_host(HidService& d, uint32_t finger, uint32_t phase, float x, fl
   auto* fingers = car ? g_car_fingers : g_fingers;
   auto& f = fingers[finger];
   if ((phase == 0) == f.down) return;  // a second down, or a move or up with no contact
-  if (!car && !finger && phase == 0) home_cores::begin();
-  if (!car && !finger && phase >= 2) home_cores::end();
+  if (!car && !finger) home_cores::primary_touch(phase);
   f.x = x < 0 ? 0 : x > 1 ? 1 : x;
   f.y = y < 0 ? 0 : y > 1 ? 1 : y;
   f.down = phase < 2;
@@ -6533,7 +6532,7 @@ bool serve(Kobj kind, const Request& rq, ReplySpec& out) {
         } else if (selector == 4 && scalar_out >= 1) {  // SwapBegin -> swap id
           static uint32_t swap_id = 0;
           oscal[0] = ++swap_id;
-          home_cores::end();
+          home_cores::swap_begin();
         } else if (selector == 5 && inband.size() >= (identity::tv() ? 0xecu : 0xacu)) {  // SwapEnd(swap state)
           // The thread that gives the swaps renders the compositor's frames: the GPU's host
           // puts it under the frame's performance hint (gpu.h), once.

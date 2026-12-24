@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// --home-cores: an opt-in experiment for the work SpringBoard does before the
-// compositor has a frame to report. Only the deadline crosses process boundaries.
+// --home-cores and --home-release-cores: opt-in experiments for the work
+// SpringBoard does on touch or lift. Only the deadline crosses process boundaries.
 #pragma once
 
 #include <sched.h>
@@ -18,6 +18,7 @@
 namespace idroid::home_cores {
 
 inline std::atomic<uint32_t>* until;  // in the shared arena, null unless requested
+inline bool on_release;  // fixed before the first fork
 constexpr uint32_t kLimitMs = 80;
 
 inline uint32_t now_ms() {
@@ -32,12 +33,25 @@ inline uint32_t remaining(uint32_t end, uint32_t now) {
 
 inline void begin() {
   if (!until) return;
-  until->store(now_ms() + kLimitMs);
+  const uint32_t deadline = now_ms() + kLimitMs;
+  until->store(deadline ? deadline : UINT32_MAX);  // zero means cancelled
   shm::futex_wake_all(until);
 }
 
 inline void end() {
   if (until && until->load() && until->exchange(0)) shm::futex_wake_all(until);
+}
+
+inline void primary_touch(uint32_t phase) {
+  if (!until || phase == 1) return;
+  if (phase == (on_release ? 2u : 0u)) begin();
+  else end();
+}
+
+inline void swap_begin() {
+  // On lift there may still be swaps in flight from the drag. The first
+  // one need not be a frame of the transition that just started.
+  if (!on_release) end();
 }
 
 inline bool choose(const cpu_topo::Info& info, const cpu_set_t& allowed, cpu_set_t* fast) {
@@ -92,6 +106,7 @@ inline std::unique_lock<std::mutex> before_clone() {
 // and a bounded wait even on a long press that never produces a swap.
 inline void* watch(void* arg) {
   auto& p = *static_cast<Placement*>(arg);
+  bool reported = false;
   for (;;) {
     uint32_t end = until->load();
     if (!end) {
@@ -102,8 +117,14 @@ inline void* watch(void* arg) {
       std::lock_guard guard(p.lock);
       if (p.enabled && !p.placed && remaining(end, now_ms()) && until->load() == end &&
           !sched_getaffinity(p.main, sizeof p.saved, &p.saved) &&
-          choose(cpu_topo::info(), p.saved, &p.fast))
+          choose(cpu_topo::info(), p.saved, &p.fast)) {
         p.placed = sched_setaffinity(p.main, sizeof p.fast, &p.fast) == 0;
+        if (!reported && log_on(Log::kFrames)) {
+          logf("home-cores: %s placement %s on %d CPUs", on_release ? "release" : "touch",
+               p.placed ? "applied" : "refused", CPU_COUNT(&p.fast));
+          reported = true;
+        }
+      }
     }
     while (until->load() == end) {
       uint32_t left = remaining(end, now_ms());

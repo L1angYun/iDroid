@@ -58,7 +58,7 @@ final class BootStats {
         if ("--direct-lookup".equals(arg) || "--carplay-bluetooth".equals(arg) || "--carplay".equals(arg)) return 1;
         return "--no-qos-nice".equals(arg) || "--sileo".equals(arg)
                 || "--tweaks".equals(arg) || decoderFlag(arg) || "--pacga-trap".equals(arg)
-                || "--home-cores".equals(arg) || "--adaptive-phase".equals(arg)
+                || "--home-cores".equals(arg) || "--home-release-cores".equals(arg) || "--adaptive-phase".equals(arg)
                 || "--phone-timing".equals(arg) || "--phone-refresh-step".equals(arg)
                 || "--phone-paired-clock".equals(arg)
                 || "--no-frame-pace".equals(arg) ? 1 : 2;

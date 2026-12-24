@@ -1590,7 +1590,7 @@ static void publish_dyld(const loader::Image& dyld, bool notify_exec) {
     } else {
       home_cores::owner = placement;
       pthread_detach(thread);
-      ILOG(kFrames, "home-cores: watching for the first swap after a touch");
+      ILOG(kFrames, "home-cores: watching for %s", home_cores::on_release ? "lift" : "the first swap after a touch");
     }
   }
 
