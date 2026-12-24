@@ -31,10 +31,14 @@ STUBS = {
     """,
     "android.content.IntentFilter": "public IntentFilter(String action) {} public void addAction(String action) {}",
     "android.bluetooth.BluetoothManager": """
-        public java.util.List<BluetoothDevice> getConnectedDevices(int p) { return java.util.Collections.emptyList(); }
+        public static boolean watch;
+        public java.util.List<BluetoothDevice> getConnectedDevices(int p) {
+            return watch ? java.util.Collections.singletonList(new BluetoothDevice()) : java.util.Collections.emptyList();
+        }
     """,
     "android.bluetooth.BluetoothProfile": """
-        public static final int A2DP=2, HEADSET=1, GATT=7, GATT_SERVER=8, STATE_CONNECTED=2, STATE_DISCONNECTED=0;
+        public static final int A2DP=2, HEADSET=1, GATT=7, GATT_SERVER=8, HEARING_AID=21, LE_AUDIO=22,
+            STATE_CONNECTED=2, STATE_DISCONNECTED=0;
     """,
     "android.bluetooth.BluetoothAdapter": """
         public static final String ACTION_CONNECTION_STATE_CHANGED="changed", ACTION_DISCOVERY_FINISHED="finished",
@@ -148,6 +152,12 @@ public class InquiryReplay {
     }
     public static void main(String[] args) throws Exception {
         scan(0, false, false);
+        BluetoothManager.watch = true;
+        check(!BluetoothInquiry.idle(new Context(), new BluetoothAdapter()));
+        scan(0, false, false);
+        scan(BluetoothProfile.LE_AUDIO, true, false);
+        scan(BluetoothProfile.HEARING_AID, true, false);
+        BluetoothManager.watch = false;
         scan(BluetoothProfile.A2DP, false, false);
         android.os.Build.VERSION.SDK_INT = 36;
         scan(0, true, false);

@@ -41,20 +41,30 @@ final class BluetoothInquiry extends BroadcastReceiver {
         this.observeAccessory = observeAccessory;
     }
 
-    // Discovery occupies the shared radio. Leave an existing discovery and
-    // active links alone. Never return the adapter's list of bonds.
+    // Visibility and pairing still require a completely idle adapter.
     static boolean idle(Context context, BluetoothAdapter adapter) {
+        return available(context, adapter, false);
+    }
+
+    // API 37 can distinguish an active BR/EDR connection from LE. A watch
+    // using GATT alone need not block a short foreground inquiry. Do not
+    // disturb audio, pairing, an existing Classic link or another discovery.
+    private static boolean available(Context context, BluetoothAdapter adapter, boolean inquiry) {
         if (!adapter.isEnabled()
                 || adapter.getProfileConnectionState(BluetoothProfile.A2DP) != BluetoothProfile.STATE_DISCONNECTED
                 || adapter.getProfileConnectionState(BluetoothProfile.HEADSET) != BluetoothProfile.STATE_DISCONNECTED)
             return false;
+        boolean allowGatt = inquiry && Build.VERSION.SDK_INT >= 37;
+        if (allowGatt && (adapter.getProfileConnectionState(BluetoothProfile.LE_AUDIO) != BluetoothProfile.STATE_DISCONNECTED
+                || adapter.getProfileConnectionState(BluetoothProfile.HEARING_AID) != BluetoothProfile.STATE_DISCONNECTED))
+            return false;
         BluetoothManager manager = context.getSystemService(BluetoothManager.class);
-        if (manager == null || !manager.getConnectedDevices(BluetoothProfile.GATT).isEmpty()
-                || !manager.getConnectedDevices(BluetoothProfile.GATT_SERVER).isEmpty()) return false;
+        if (manager == null || (!allowGatt && (!manager.getConnectedDevices(BluetoothProfile.GATT).isEmpty()
+                || !manager.getConnectedDevices(BluetoothProfile.GATT_SERVER).isEmpty()))) return false;
         if (Build.VERSION.SDK_INT >= 37) {
             for (BluetoothDevice device : adapter.getBondedDevices()) {
                 if (device.isConnected(BluetoothDevice.TRANSPORT_BREDR)
-                        || device.isConnected(BluetoothDevice.TRANSPORT_LE)) return false;
+                        || (!allowGatt && device.isConnected(BluetoothDevice.TRANSPORT_LE))) return false;
             }
         }
         return !adapter.isDiscovering();
@@ -94,10 +104,10 @@ final class BluetoothInquiry extends BroadcastReceiver {
         context.registerReceiver(receiver, filter, Manifest.permission.BLUETOOTH_PRIVILEGED, null,
                 Build.VERSION.SDK_INT >= 33 ? Context.RECEIVER_EXPORTED : 0);
         try {
-            boolean idle = idle(context, adapter);
-            if (idle && !receiver.stopped && Os.poll(fds, 0) == 0)
+            boolean allowed = available(context, adapter, true);
+            if (allowed && !receiver.stopped && Os.poll(fds, 0) == 0)
                 receiver.started = inquiry.tryStart(SystemClock.elapsedRealtime(), adapter::startDiscovery);
-            android.util.Log.i("iDroidBluetooth", "Classic inquiry: idle=" + idle + " started=" + receiver.started);
+            android.util.Log.i("iDroidBluetooth", "Classic inquiry: allowed=" + allowed + " started=" + receiver.started);
             // An existing link may prevent a radio inquiry. The accessory
             // socket can still arrive, including after ACTION_ACL_CONNECTED.
             if (observeAccessory) receiver.awaitAccessory(fds, adapter, pairing, requested);
