@@ -4,9 +4,12 @@ on:
   push:
     paths:
       - 'guest/panel/Nfc*'
+      - 'guest/camera/**'
       - 'guest/share/**'
       - 'kernel/panel_clients.h'
       - 'scripts/build-installer.sh'
+      - 'scripts/build-camera.sh'
+      - 'tests/host/CameraOutputsTest.m'
       - 'tests/host/nfcclienttest.cpp'
       - 'tests/host/nfcframetest.c'
       - 'tests/ios/NfcAvailability.*'
@@ -39,6 +42,12 @@ jobs:
         run: |
           cc -Wall -Wextra -Werror tests/host/nfcframetest.c -o "$RUNNER_TEMP/nfcframes"
           "$RUNNER_TEMP/nfcframes"
+      - name: Test camera outputs and device teardown with synthetic frames
+        run: |
+          xcrun --sdk macosx clang -fno-objc-arc tests/host/CameraOutputsTest.m \
+            -framework Foundation -framework CoreMedia -framework CoreVideo \
+            -framework Accelerate -o "$RUNNER_TEMP/camera-outputs"
+          "$RUNNER_TEMP/camera-outputs"
       - name: Give the device-test assistant a separate name and icon
         if: github.ref == 'refs/heads/iphone18pm-nfc'
         run: |

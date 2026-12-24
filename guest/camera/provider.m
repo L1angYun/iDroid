@@ -73,6 +73,7 @@ struct StreamState {
   struct TorchStatus torchStatus;
   uint64_t torchGen;
   uint64_t session;
+  bool deviceInvalidated;
   bool pumping;
   pthread_t pumpThread;
   bool hasPumpThread;
@@ -164,6 +165,10 @@ static bool torch_status_supports_flash(const struct TorchStatus *st) {
 static bool torch_host_has_flash(struct StreamState *state) {
   if (state->front || !state->lockInit) return false;
   pthread_mutex_lock(&state->lock);
+  if (state->deviceInvalidated) {
+    pthread_mutex_unlock(&state->lock);
+    return false;
+  }
   if (state->torchFd) {
     torch_drain_locked(state, state->torchFd - 1);
     if (state->torchStatusValid) {
@@ -226,6 +231,10 @@ static int torch_set_level(struct StreamState *state, CFTypeRef v) {
   }
 
   pthread_mutex_lock(&state->lock);
+  if (state->deviceInvalidated) {
+    pthread_mutex_unlock(&state->lock);
+    return -12780;
+  }
   int fd = state->torchFd ? state->torchFd - 1 : -1;
   uint64_t gen = state->torchGen;
   int closeFd = -1;
@@ -427,10 +436,20 @@ static int set(CFTypeRef o, CFStringRef k, CFTypeRef v) {
   return 0;
 }
 typedef void (^FrameHandler)(CVPixelBufferRef, CMTime);
-static int stop_stream(CFTypeRef stream) {
+// A normal stop permits a later start. Device teardown is terminal, even
+// for a stream still held by the caller or by its own pump.
+static void revoke_stream(CFTypeRef stream, bool deviceEnd) {
   struct StreamState *state = CMBaseObjectGetDerivedStorage(stream);
-  if (!state->lockInit) return 0;
+  if (!state->lockInit) return;
   pthread_mutex_lock(&state->lock);
+  if (deviceEnd) {
+    if (state->deviceInvalidated) {
+      pthread_mutex_unlock(&state->lock);
+      return;
+    }
+    state->deviceInvalidated = true;
+    pthread_cond_broadcast(&state->done);
+  }
   state->session++;
   state->torchGen++;
   int fd = state->control ? state->control - 1 : -1;
@@ -450,6 +469,11 @@ static int stop_stream(CFTypeRef stream) {
     shutdown(fd, SHUT_RDWR);
     close(fd);
   }
+}
+static int stop_stream(CFTypeRef stream) {
+  struct StreamState *state = CMBaseObjectGetDerivedStorage(stream);
+  if (!state->lockInit) return 0;
+  revoke_stream(stream, false);
   pthread_mutex_lock(&state->lock);
   while (state->pumping &&
          !(state->hasPumpThread && pthread_equal(pthread_self(), state->pumpThread))) {
@@ -722,8 +746,12 @@ static int start_stream(CFTypeRef stream) {
     pthread_mutex_unlock(&state->lock);
     return -12780;
   }
-  while (state->pumping)
+  while (state->pumping && !state->deviceInvalidated)
     pthread_cond_wait(&state->done, &state->lock);
+  if (state->deviceInvalidated) {
+    pthread_mutex_unlock(&state->lock);
+    return -12780;
+  }
   if (state->control) {
     pthread_mutex_unlock(&state->lock);
     return 0;
@@ -757,7 +785,7 @@ static int start_stream(CFTypeRef stream) {
     close(fd);
     return alreadyRunning ? 0 : -12780;
   }
-  while (state->pumping)
+  while (state->pumping && state->session == expectedSession)
     pthread_cond_wait(&state->done, &state->lock);
   if (state->control || state->session != expectedSession) {
     int alreadyRunning = state->control != 0;
@@ -794,8 +822,14 @@ static void stream_dispose(CFTypeRef o) {
     state->lockInit = false;
   }
 }
-static int stop(CFTypeRef o) {
-  (void)o;
+static int invalidate_device(CFTypeRef device) {
+  // A frame handler can invalidate the entire device. Don't join sibling
+  // pumps from it: their callbacks can themselves be waiting on this handler.
+  CFArrayRef streams = *(CFArrayRef *)CMBaseObjectGetDerivedStorage(device);
+  if (streams) {
+    for (CFIndex i = 0; i < CFArrayGetCount(streams); ++i)
+      revoke_stream(CFArrayGetValueAtIndex(streams, i), true);
+  }
   return 0;
 }
 struct StreamMethods {
@@ -830,14 +864,17 @@ static int device_copy(CFTypeRef o, CFStringRef k, CFAllocatorRef a,
   return *out ? 0 : -12784;
 }
 static void dispose(CFTypeRef dev) {
-  CFArrayRef arr = *(CFArrayRef *)CMBaseObjectGetDerivedStorage(dev);
+  invalidate_device(dev);
+  CFArrayRef *storage = CMBaseObjectGetDerivedStorage(dev);
+  CFArrayRef arr = *storage;
+  *storage = NULL;
   if (arr)
     CFRelease(arr);
 }
 static const struct Base dev_base = {.version = 1,
                                      .storage = sizeof(CFArrayRef),
                                      .copy = device_copy,
-                                     .invalidate = stop,
+                                     .invalidate = invalidate_device,
                                      .finalize = dispose};
 static const struct Table dev_table = {NULL, &dev_base, device_methods};
 int ISPCaptureDeviceCreate(CFAllocatorRef alloc, CFTypeRef deviceID,

@@ -5,8 +5,13 @@
 #include <assert.h>
 
 // Stand in for the private object factory. The pump and pixel pools are real.
-static struct StreamState state;
-void *CMBaseObjectGetDerivedStorage(CFTypeRef stream) { return &state; }
+static struct StreamState state, queued;
+static CFArrayRef deviceStreams;
+void *CMBaseObjectGetDerivedStorage(CFTypeRef object) {
+  if (CFEqual(object, CFSTR("test-device"))) return &deviceStreams;
+  if (CFEqual(object, CFSTR("queued-stream"))) return &queued;
+  return &state;
+}
 const void *FigCaptureDeviceGetClassID(void) { abort(); }
 const void *FigCaptureStreamGetClassID(void) { abort(); }
 int CMDerivedObjectCreate(CFAllocatorRef a, const void *b, const void *c, CFTypeRef *d) { abort(); }
@@ -87,11 +92,16 @@ static void test_dynamic_outputs(void) {
   }
 }
 
+static void init_storage(struct StreamState *storage) {
+  assert(!storage->lockInit && !storage->properties);
+  memset(storage, 0, sizeof(*storage));
+  pthread_mutex_init(&storage->lock, NULL);
+  pthread_cond_init(&storage->done, NULL);
+  storage->lockInit = true;
+}
+
 static void init_stream(void) {
-  assert(!state.lockInit && !state.properties);
-  pthread_mutex_init(&state.lock, NULL);
-  pthread_cond_init(&state.done, NULL);
-  state.lockInit = true;
+  init_storage(&state);
 }
 
 static FILE *small_frames(bool zeroTimestamps) {
@@ -119,6 +129,53 @@ static void run_small_frames(CFTypeRef stream, bool zeroTimestamps) {
   state.pumping = true;
   pump(CFRetain(stream), dup(fileno(input)), state.session, CFSTR("PortTypeFront"));
   fclose(input);
+}
+
+// The frame handler can release the device while a second stream's pump is
+// still queued. Neither pump can be waited for here. The device must shut
+// down both streams even though their callers still hold references.
+static void test_device_teardown(bool finalizeOnly) {
+  init_stream();
+  init_storage(&queued);
+  CFTypeRef device = CFSTR("test-device"), stream = CFSTR("preview");
+  const void *streams[] = {stream, CFSTR("queued-stream")};
+  deviceStreams = CFArrayCreate(NULL, streams, 2, &kCFTypeArrayCallBacks);
+  assert(deviceStreams);
+  int pair[2];
+  assert(!socketpair(AF_UNIX, SOCK_STREAM, 0, pair));
+  queued.control = dup(pair[0]) + 1;
+  assert(queued.control);
+  queued.pumping = true;
+  uint64_t session = queued.session;
+  state.device = "/dev/null";  // A stale start must fail even if open would work.
+  __block int frames = 0;
+  FrameHandler preview = ^(CVPixelBufferRef image, CMTime pts) {
+    if (++frames != 1) return;
+    if (!finalizeOnly) {
+      assert(!dev_base.invalidate(device));
+      assert(!dev_base.invalidate(device));
+    }
+    dev_base.finalize(device);
+  };
+  set(stream, CFSTR("VideoOutputsEnabled"), (CFTypeRef)@{@"PrimaryScaler": @YES});
+  set(stream, CFSTR("VideoOutputHandlers"), (CFTypeRef)@{
+      @"PrimaryScaler": @{@"PixelBufferHandler": [[preview copy] autorelease]}});
+  set(stream, CFSTR("VideoOutputConfigurations"), (CFTypeRef)@{
+      @"PrimaryScaler": configuration(16, 16)});
+
+  alarm(10);  // Bound a regression that waits for the unscheduled pump.
+  run_small_frames(stream, false);
+  alarm(0);
+  assert(frames == 1 && !state.control && !queued.control);
+  assert(queued.session != session);
+  char byte;
+  assert(recv(pair[1], &byte, 1, MSG_DONTWAIT) == 0);
+  close(pair[1]);
+  pump(CFRetain(streams[1]), pair[0], session, CFSTR("PortTypeBack"));
+  assert(!queued.pumping && !state.pumping);
+  assert(start_stream(stream) == -12780);
+  stream_dispose(streams[1]);
+  stream_dispose(stream);
 }
 
 static void test_zero_timestamps(void) {
@@ -228,6 +285,8 @@ int main(void) {
     test_bgra_output(false);
     test_zero_timestamps();
     test_zero_timestamps();  // A fresh stream starts its own source-frame clock.
+    test_device_teardown(false);
+    test_device_teardown(true);
     puts("camera: NV12 and BGRA outputs, zero and nonzero source times, reopen: OK");
   }
 }
