@@ -4,6 +4,7 @@ on:
   push:
     paths:
       - 'tests/ios/DisplayProbe.m'
+      - 'tests/ios/DisplayRate.*'
       - '.github/workflows/display-probe.yml'
   workflow_dispatch:
 
@@ -30,5 +31,34 @@ jobs:
         with:
           name: display-probe
           path: ${{ runner.temp }}/idroid-display-probe.dylib
+          retention-days: 1
+          if-no-files-found: error
+      - name: Build matching UIKit tests with and without the high frame rate opt-in
+        run: |
+          xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=16.0 -Os -Wall -Wextra \
+            -fobjc-arc -framework Foundation -framework UIKit -framework QuartzCore \
+            tests/ios/DisplayRate.m -o "$RUNNER_TEMP/DisplayRate"
+          for variant in A B; do
+            dir="$RUNNER_TEMP/Rate$variant"
+            app="$dir/Payload/Rate$variant.app"
+            mkdir -p "$app"
+            cp "$RUNNER_TEMP/DisplayRate" "$app/"
+            cp tests/ios/DisplayRate.plist "$app/Info.plist"
+            if [ "$variant" = B ]; then
+              /usr/libexec/PlistBuddy -c 'Set :CFBundleIdentifier dev.idroid.displayrate.b' \
+                -c 'Set :CFBundleName Rate B' -c 'Set :CADisableMinimumFrameDurationOnPhone true' "$app/Info.plist"
+            fi
+            plutil -convert binary1 "$app/Info.plist"
+            codesign -f -s - "$app"
+            codesign --verify "$app"
+            (cd "$dir" && zip -q -r -X "$dir.ipa" Payload)
+            python3 scripts/ipa-preflight.py "$dir.ipa"
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: display-rate-apps
+          path: |
+            ${{ runner.temp }}/RateA.ipa
+            ${{ runner.temp }}/RateB.ipa
           retention-days: 1
           if-no-files-found: error
