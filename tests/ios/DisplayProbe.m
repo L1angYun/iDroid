@@ -5,13 +5,14 @@
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <unistd.h>
 
 static const char *const trigger = "/private/var/idroid/display-probe.start";
 static const char *const report = "/private/var/idroid/display-probe.log";
 
 @interface IDDisplayProbe : NSObject
-@property(nonatomic) CADisplayLink *link;
+@property(nonatomic, strong) CADisplayLink *link;
 @property(nonatomic) double started;
 @property(nonatomic) unsigned count;
 @property(nonatomic) unsigned phase;
@@ -35,8 +36,9 @@ static const char *const report = "/private/var/idroid/display-probe.log";
     self.count = 0;
     self.phase++;
     if (self.phase == 3) {
-        float hz = (float)UIScreen.mainScreen.maximumFramesPerSecond;
-        if (hz > 0) link.preferredFrameRateRange = CAFrameRateRangeMake(hz, hz, hz);
+        const char *rate = getenv("CA_HEARTBEAT_RATE");
+        float hz = rate ? (float)atoi(rate) : (float)UIScreen.mainScreen.maximumFramesPerSecond;
+        if (hz >= 10 && hz <= 240) link.preferredFrameRateRange = CAFrameRateRangeMake(hz, hz, hz);
     }
     if (self.phase == 15) {
         [link invalidate];
@@ -48,6 +50,15 @@ static const char *const report = "/private/var/idroid/display-probe.log";
         if (++_polls < 600)
             dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [self poll]; });
         return;
+    }
+    FILE *file = fopen(report, "a");
+    if (file) {
+        const char *rate = getenv("CA_HEARTBEAT_RATE");
+        NSProcessInfo *info = NSProcessInfo.processInfo;
+        fprintf(file, "heartbeat=%d lowPower=%d thermal=%ld optIn=%d\n",
+                rate ? atoi(rate) : 0, (int)info.lowPowerModeEnabled, (long)info.thermalState,
+                (int)[NSBundle.mainBundle.infoDictionary[@"CADisableMinimumFrameDurationOnPhone"] boolValue]);
+        fclose(file);
     }
     self.link = [CADisplayLink displayLinkWithTarget:self selector:@selector(record:)];
     [self.link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
