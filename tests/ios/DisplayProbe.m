@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Temporary diagnostic for the iDroid guest. Compare a default display link
+// with an explicit request for the main screen's maximum rate. No drawing,
+// UI changes, application data or touch information are collected.
+#import <UIKit/UIKit.h>
+#import <QuartzCore/QuartzCore.h>
+#include <stdio.h>
+#include <unistd.h>
+
+static const char *const trigger = "/private/var/idroid/display-probe.start";
+static const char *const report = "/private/var/idroid/display-probe.log";
+
+@interface IDDisplayProbe : NSObject
+@property(nonatomic) CADisplayLink *link;
+@property(nonatomic) double started;
+@property(nonatomic) unsigned count;
+@property(nonatomic) unsigned phase;
+@property(nonatomic) unsigned polls;
+@end
+
+@implementation IDDisplayProbe
+- (void)record:(CADisplayLink *)link {
+    double now = CACurrentMediaTime();
+    if (!self.count) self.started = now;
+    self.count++;
+    if (now - self.started < 1.0) return;
+    FILE *file = fopen(report, "a");
+    if (file) {
+        fprintf(file, "request=%s max=%ld interval=%.3fms target=%.3fms actual=%.1f/s\n",
+                self.phase < 3 ? "default" : "peak", (long)UIScreen.mainScreen.maximumFramesPerSecond,
+                1000 * link.duration, 1000 * (link.targetTimestamp - link.timestamp),
+                (self.count - 1) / (now - self.started));
+        fclose(file);
+    }
+    self.count = 0;
+    self.phase++;
+    if (self.phase == 3) {
+        float hz = (float)UIScreen.mainScreen.maximumFramesPerSecond;
+        if (hz > 0) link.preferredFrameRateRange = CAFrameRateRangeMake(hz, hz, hz);
+    }
+    if (self.phase == 15) {
+        [link invalidate];
+        self.link = nil;
+    }
+}
+- (void)poll {
+    if (unlink(trigger) != 0) {
+        if (++_polls < 600)
+            dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC), dispatch_get_main_queue(), ^{ [self poll]; });
+        return;
+    }
+    self.link = [CADisplayLink displayLinkWithTarget:self selector:@selector(record:)];
+    [self.link addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 25 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
+        [self.link invalidate];
+        self.link = nil;
+    });
+}
+@end
+
+__attribute__((constructor)) static void startProbe(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (![NSBundle.mainBundle.bundleIdentifier isEqualToString:@"com.apple.springboard"]) return;
+        FILE *file = fopen(report, "w");
+        if (!file) return;
+        fputs("ready\n", file);
+        fclose(file);
+        [[IDDisplayProbe new] poll];
+    });
+}

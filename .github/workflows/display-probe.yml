@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: Display link test
+on:
+  push:
+    paths:
+      - 'tests/ios/DisplayProbe.m'
+      - '.github/workflows/display-probe.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  display-link:
+    runs-on: macos-26-intel
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Build the optional iOS frame-rate diagnostic
+        run: |
+          xcrun -sdk iphoneos clang -arch arm64e -miphoneos-version-min=16.0 -Os -Wall -Wextra \
+            -fobjc-arc -dynamiclib -framework Foundation -framework UIKit -framework QuartzCore \
+            -install_name /usr/libexec/idroid-display-probe.dylib tests/ios/DisplayProbe.m \
+            -o "$RUNNER_TEMP/idroid-display-probe.dylib"
+          codesign -f -s - "$RUNNER_TEMP/idroid-display-probe.dylib"
+          codesign --verify "$RUNNER_TEMP/idroid-display-probe.dylib"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: display-probe
+          path: ${{ runner.temp }}/idroid-display-probe.dylib
+          retention-days: 1
+          if-no-files-found: error
