@@ -29,6 +29,7 @@
 
 #include "../../kernel/aks.h"
 #include "../../kernel/battery.h"
+#include "../../kernel/bluetooth.h"
 #include "../../kernel/carplay_touch.h"
 #include "../../kernel/commpage.h"
 #include "../../kernel/gpu.h"
@@ -2469,8 +2470,47 @@ int main() {
     int status = 0;
     expect("GPU parent PCI IDs", child > 0 && waitpid(child, &status, 0) == child && status == 0, 1);
   }
-  // The registry loads once per process. Check the camera's class chain on
-  // separate boots, including a GPU available only to wallpaper providers.
+  // The registry loads once per process. Keep the reported machine fixed
+  // across boots: a model override must not change the installed radio.
+  auto check_radio = [](const char* build, const char* chip, const char* product) {
+    fflush(stdout);
+    pid_t child = fork();
+    if (child == 0) {
+      snprintf(g_test_identity.os_build, sizeof g_test_identity.os_build, "%s", build);
+      bluetooth::socket_path = chip ? "/tmp/discovery.sock" : nullptr;
+      auto lookup = [](const char* cls) {
+        std::string match;
+        const std::string xml = std::string("<dict><key>IOProviderClass</key><string>") + cls + "</string></dict>";
+        putCStr(match, xml.c_str());
+        return ask_port(2873, mig::Kobj::kIoMain, 0, match);
+      };
+      const auto hal = lookup("AppleOLYHAL");
+      expect("radio HAL", hal != ~0ull, chip != nullptr);
+      expect("radio module", lookup("AppleBluetoothModule") != ~0ull, chip != nullptr);
+      expect("radio transport", lookup("AppleConvergedIPCOLYBTControl") != ~0ull, chip != nullptr);
+      if (chip && hal != ~0ull) {
+        std::string request, xml;
+        putCStr(request, "HWIdentifiers");
+        expect("radio identifiers", ask(2805, hal, request, nullptr, mig::Kobj::kIoObject, nullptr, &xml), 0);
+        const std::string c = std::string("<key>C</key><integer size=\"64\">") + chip + "</integer>";
+        const std::string p = std::string("<key>P</key><string>") + product + "</string>";
+        expect("radio chip", xml.find(c) != std::string::npos, 1);
+        expect("radio product", xml.find(p) != std::string::npos, 1);
+        expect("radio revision", xml.find("<key>s</key><string>C2</string>") != std::string::npos, 1);
+        expect("radio vendor", xml.find("<key>V</key><string>USI</string>") != std::string::npos, 1);
+      }
+      fflush(stdout);
+      _exit(failures ? 1 : 0);
+    }
+    int status = 0;
+    expect(chip ? product : "no radio without socket",
+           child > 0 && waitpid(child, &status, 0) == child && status == 0, 1);
+  };
+  check_radio("24B156", "0x4387", "Koa");
+  check_radio("24C101", "0x4399", "Cephalotus");
+  check_radio("24C101", nullptr, nullptr);
+  // Check the camera's class chain on separate boots, including a GPU
+  // available only to wallpaper providers.
   std::string cameraClass;
   putCStr(cameraClass, "AppleCamera");
   constexpr int32_t notFound = static_cast<int32_t>(0xe00002f0);

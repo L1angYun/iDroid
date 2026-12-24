@@ -772,9 +772,9 @@ void add_virtual_services() {
     v.s = s;
     return v;
   };
-  if (bluetooth::socket_path) {
-    // iPhone14,7 / 24B156 service matches and HWIdentifiers reported in
-    // tiann/iDroid#1684. The firmware selects its own radio image.
+  if (const auto* module = bluetooth::socket_path ? bluetooth::module_for_build(identity::get().os_build) : nullptr) {
+    // Service matches from tiann/iDroid#1684. The guest selects its own
+    // /usr/share/firmware/bluetooth image and calibration by HWIdentifiers.
     auto service = [&](const char* cls, const char* base = nullptr) -> Node& {
       Node n;
       n.name = n.cls = cls;
@@ -786,9 +786,9 @@ void add_virtual_services() {
     };
     Value chip, ids;
     chip.t = Value::kNumber;
-    chip.num = 0x4387;
+    chip.num = module->chip;
     ids.t = Value::kDict;
-    ids.dict = {{"C", chip}, {"s", str("C2")}, {"P", str("Koa")}, {"V", str("USI")}};
+    ids.dict = {{"C", chip}, {"s", str("C2")}, {"P", str(module->product)}, {"V", str("USI")}};
     service("AppleOLYHAL").props.dict.emplace_back("HWIdentifiers", std::move(ids));
     service("AppleBluetoothModule");
     service("AppleConvergedIPCOLYBTControl", "AppleConvergedIPCControl");

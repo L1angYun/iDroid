@@ -52,6 +52,15 @@ int main() {
   signal(SIGPIPE, SIG_IGN);
   assert(!socket_path && daemon("/usr/sbin/bluetoothd") && !daemon("/tmp/bluetoothd"));
   assert(supported("iPhone14,7", "24B156", "/tmp/bt"));
+  assert(supported("iPhone17,1", "24C101", "/tmp/bt"));
+  assert(!supported("iPhone17,1", "24B156", "/tmp/bt"));
+  assert(!supported("iPhone14,7", "24C101", "/tmp/bt"));
+  assert(!supported("iPhone19,3", "24C101", "/tmp/bt"));
+  assert(!supported("iPhone17,1", "24C101", nullptr));
+  assert(!supported("iPhone17,1", "24C101", "relative"));
+  char too_long[sizeof(sockaddr_un::sun_path) + 1]{};
+  memset(too_long, '/', sizeof too_long - 1);
+  assert(!supported("iPhone17,1", "24C101", too_long));
   assert(!supported("iPad14,1", "24B156", "/tmp/bt"));
   assert(!supported("iPhone14,7", "other", "/tmp/bt"));
   assert(!supported("iPhone14,7", "24B156", nullptr));
