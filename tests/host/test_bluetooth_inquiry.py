@@ -47,7 +47,10 @@ STUBS = {
         public static long started, cancelled;
         public boolean isEnabled() { return true; }
         public int getProfileConnectionState(int profile) { return profile == connected ? 2 : 0; }
-        public java.util.Set<BluetoothDevice> getBondedDevices() { return java.util.Collections.emptySet(); }
+        public java.util.Set<BluetoothDevice> getBondedDevices() {
+            return BluetoothDevice.control ? java.util.Collections.singleton(new BluetoothDevice())
+                    : java.util.Collections.emptySet();
+        }
         public boolean isDiscovering() { return false; }
         public boolean startDiscovery() { started = android.os.SystemClock.now; return true; }
         public void cancelDiscovery() { cancelled = android.os.SystemClock.now; }
@@ -58,7 +61,8 @@ STUBS = {
         public static final String ACTION_FOUND="found", ACTION_NAME_CHANGED="name", ACTION_CLASS_CHANGED="class",
             ACTION_ACL_CONNECTED="acl", EXTRA_DEVICE="", EXTRA_DISCOVERY_RESULT_TYPE="", EXTRA_RSSI="", EXTRA_NAME="",
             EXTRA_CLASS="";
-        public boolean isConnected(int transport) { return false; }
+        public static boolean control;
+        public boolean isConnected(int transport) { return control && transport == TRANSPORT_BREDR; }
         public BluetoothClass getBluetoothClass() { return new BluetoothClass(); }
         public String getName() { return "test"; }
         public String getAddress() { return ""; }
@@ -158,6 +162,10 @@ public class InquiryReplay {
         scan(BluetoothProfile.LE_AUDIO, true, false);
         scan(BluetoothProfile.HEARING_AID, true, false);
         BluetoothManager.watch = false;
+        BluetoothDevice.control = true;
+        check(!BluetoothInquiry.idle(new Context(), new BluetoothAdapter()));
+        scan(0, false, false);
+        BluetoothDevice.control = false;
         scan(BluetoothProfile.A2DP, false, false);
         android.os.Build.VERSION.SDK_INT = 36;
         scan(0, true, false);

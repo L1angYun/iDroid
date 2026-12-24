@@ -46,25 +46,33 @@ final class BluetoothInquiry extends BroadcastReceiver {
         return available(context, adapter, false);
     }
 
-    // API 37 can distinguish an active BR/EDR connection from LE. A watch
-    // using GATT alone need not block a short foreground inquiry. Do not
-    // disturb audio, pairing, an existing Classic link or another discovery.
+    // Watches can keep both LE and BR/EDR control channels open. A short
+    // foreground search on API 37 does not need the list of bonded devices.
+    // Keep audio and existing discovery protected. Pairing uses idle() above.
     private static boolean available(Context context, BluetoothAdapter adapter, boolean inquiry) {
-        if (!adapter.isEnabled()
-                || adapter.getProfileConnectionState(BluetoothProfile.A2DP) != BluetoothProfile.STATE_DISCONNECTED
-                || adapter.getProfileConnectionState(BluetoothProfile.HEADSET) != BluetoothProfile.STATE_DISCONNECTED)
+        if (!adapter.isEnabled()) return false;
+        if (adapter.isDiscovering()) {
+            if (inquiry) android.util.Log.i("iDroidBluetooth", "Classic inquiry: discovery already running");
             return false;
-        boolean allowGatt = inquiry && Build.VERSION.SDK_INT >= 37;
-        if (allowGatt && (adapter.getProfileConnectionState(BluetoothProfile.LE_AUDIO) != BluetoothProfile.STATE_DISCONNECTED
-                || adapter.getProfileConnectionState(BluetoothProfile.HEARING_AID) != BluetoothProfile.STATE_DISCONNECTED))
-            return false;
+        }
+        boolean foregroundSearch = inquiry && Build.VERSION.SDK_INT >= 37;
+        int[] profiles = foregroundSearch
+                ? new int[]{BluetoothProfile.A2DP, BluetoothProfile.HEADSET, BluetoothProfile.LE_AUDIO, BluetoothProfile.HEARING_AID}
+                : new int[]{BluetoothProfile.A2DP, BluetoothProfile.HEADSET};
+        for (int profile : profiles) {
+            if (adapter.getProfileConnectionState(profile) != BluetoothProfile.STATE_DISCONNECTED) {
+                if (inquiry) android.util.Log.i("iDroidBluetooth", "Classic inquiry: busy audio profile=" + profile);
+                return false;
+            }
+        }
+        if (foregroundSearch) return true;
         BluetoothManager manager = context.getSystemService(BluetoothManager.class);
-        if (manager == null || (!allowGatt && (!manager.getConnectedDevices(BluetoothProfile.GATT).isEmpty()
-                || !manager.getConnectedDevices(BluetoothProfile.GATT_SERVER).isEmpty()))) return false;
+        if (manager == null || !manager.getConnectedDevices(BluetoothProfile.GATT).isEmpty()
+                || !manager.getConnectedDevices(BluetoothProfile.GATT_SERVER).isEmpty()) return false;
         if (Build.VERSION.SDK_INT >= 37) {
             for (BluetoothDevice device : adapter.getBondedDevices()) {
                 if (device.isConnected(BluetoothDevice.TRANSPORT_BREDR)
-                        || (!allowGatt && device.isConnected(BluetoothDevice.TRANSPORT_LE))) return false;
+                        || device.isConnected(BluetoothDevice.TRANSPORT_LE)) return false;
             }
         }
         return !adapter.isDiscovering();
