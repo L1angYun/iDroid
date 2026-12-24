@@ -64,7 +64,7 @@ public final class SetupActivity extends Activity {
     private TextView progressText, progressDetail;
     private String firmwareShape;
     private boolean checkingPhoneCpu;
-    private PhoneCpu phoneCpu;
+    private PhoneCpu phoneCpu = PhoneCpu.last;
     private boolean shownCleaning, shownStaging;
     /** A device chosen on the welcome step is being made the app's (Kernel.switchTo takes a moment). */
     private boolean switching;
@@ -293,7 +293,7 @@ public final class SetupActivity extends Activity {
         words.addView(name);
         TextView detail = new TextView(this);
         detail.setText(profile.name + " · " + (d.installed(this) ? getString(R.string.welcome_installed)
-                : getString(R.string.welcome_download, Setup.bytes(d.downloadTotal()))));
+                : getString(R.string.welcome_download, Setup.bytes(profile.downloadTotal()))));
         detail.setTextColor(GREY);
         detail.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         words.addView(detail);
@@ -349,7 +349,8 @@ public final class SetupActivity extends Activity {
         Setup.CpuCheck cpu = Setup.checkCpu();
         String missing = cpu.missingRequired;
         Device image = Device.firmware(this);
-        boolean checkImage = image == Device.PHONE && !Kernel.hasFirmware(this);
+        boolean checkImage = image == Device.PHONE_18_PRO_MAX && !Kernel.hasFirmware(this);
+        if (image.phone() && !Kernel.hasFirmware(this)) phoneImageChooser(image);
         ok &= missing == null;
         if (missing != null) {
             item(R.string.device_cpu, missing.isEmpty() ? getString(R.string.device_cpu_not64)
@@ -360,8 +361,6 @@ public final class SetupActivity extends Activity {
         } else if (checkImage && phoneCpu.missing != null) {
             // Keep GPU diagnostics accessible. The firmware step blocks this image.
             item(R.string.device_cpu, getString(R.string.phone_cpu_missing, phoneCpu.missing), RED);
-            if (FirmwareDownload.have(this) == 0)
-                button(body, getString(R.string.phone_use_legacy), v -> switchFirmware(true));
         } else if (checkImage && !phoneCpu.supported) {
             item(R.string.device_cpu, getString(R.string.phone_cpu_unknown), AMBER);
         } else if (cpu.emulated != null) {
@@ -369,9 +368,6 @@ public final class SetupActivity extends Activity {
         } else {
             item(R.string.device_cpu, getString(R.string.device_cpu_ok), GREEN);
         }
-
-        if (missing == null && image == Device.LEGACY_PHONE && !Kernel.hasFirmware(this))
-            text(body, getString(R.string.phone_legacy_selected), 15, GREEN);
 
         boolean kernel = Setup.kernelOk(cpu.pauth);
         ok &= kernel;
@@ -750,7 +746,7 @@ public final class SetupActivity extends Activity {
         if (!shownStaging) return;
         Device device = Device.current(this);
         button(body, getString(R.string.staging_clean), v -> Dialogs.builder(this)
-                .setTitle(getString(R.string.staging_title, device.name))
+                .setTitle(getString(R.string.staging_title, device.profile(this).name))
                 .setMessage(words(getText(R.string.staging_detail)))
                 .setNegativeButton(android.R.string.cancel, null)
                 .setPositiveButton(R.string.staging_clean, (dialog, which) -> {
@@ -788,12 +784,25 @@ public final class SetupActivity extends Activity {
         }, "Check iPhone CPU").start();
     }
 
-    private void switchFirmware(boolean legacy) {
-        if (DownloadService.running() || Kernel.hasFirmware(this) || FirmwareDownload.have(this) > 0) return;
-        Device.chooseLegacyFirmware(this, legacy);
-        FirmwareDownload.status.phase = FirmwareDownload.Phase.IDLE;
-        FirmwareInstall.status.phase = FirmwareInstall.Phase.IDLE;
-        render();
+    private void phoneImageChooser(Device selected) {
+        // Keep a paused or completed download paired with its IPSW until explicitly discarded.
+        if (DownloadService.running() || FirmwareDownload.have(this) > 0) return;
+        Device[] images = {Device.PHONE, Device.PHONE_18_PRO_MAX, Device.LEGACY_PHONE};
+        String[] labels = new String[images.length];
+        for (int i = 0; i < images.length; i++)
+            labels[i] = images[i].name + " · " + images[i].system + " " + images[i].version;
+        int checked = java.util.Arrays.asList(images).indexOf(selected);
+        String title = getString(R.string.phone_firmware_model);
+        ui.row(ui.card(body, null), title, selected.name,
+                v -> ui.choose(title, labels, checked, which -> {
+                    if (which == checked || DownloadService.running() || DownloadService.cleaning()
+                            || Kernel.hasFirmware(this) || Device.firmware(this) != selected
+                            || FirmwareDownload.have(this) > 0) return;
+                    Device.choosePhoneFirmware(this, images[which]);
+                    FirmwareDownload.status.phase = FirmwareDownload.Phase.IDLE;
+                    FirmwareInstall.status.phase = FirmwareInstall.Phase.IDLE;
+                    render();
+                }));
     }
 
     private void firmware() {
@@ -809,7 +818,8 @@ public final class SetupActivity extends Activity {
         text(body, getString(R.string.firmware_body, device.version, device.build, device.name, total, device.system), 16, WHITE);
         offerCleanup();
         if (!DownloadService.running() && !DownloadService.installing()) {
-            if (device == Device.PHONE) {
+            if (device.phone()) phoneImageChooser(device);
+            if (device == Device.PHONE_18_PRO_MAX) {
                 if (phoneCpu == null) {
                     text(body, getText(R.string.phone_cpu_check), 15, GREY);
                     checkPhoneCpu();
@@ -817,9 +827,8 @@ public final class SetupActivity extends Activity {
                 }
                 if (phoneCpu.missing != null) {
                     text(body, getString(R.string.phone_cpu_missing, phoneCpu.missing), 15, RED);
-                    if (FirmwareDownload.have(this) == 0)
-                        button(body, getString(R.string.phone_use_legacy), v -> switchFirmware(true));
-                    else button(body, getString(R.string.firmware_cancel), v -> cancelDownload());
+                    if (FirmwareDownload.have(this) > 0)
+                        button(body, getString(R.string.firmware_cancel), v -> cancelDownload());
                     return;
                 }
                 if (!phoneCpu.supported) {
@@ -828,12 +837,11 @@ public final class SetupActivity extends Activity {
                         phoneCpu = null;
                         render();
                     });
-                    if (FirmwareDownload.have(this) == 0)
-                        button(body, getString(R.string.phone_use_legacy), v -> switchFirmware(true));
+                    if (FirmwareDownload.have(this) > 0)
+                        button(body, getString(R.string.firmware_cancel), v -> cancelDownload());
+                    return;
                 }
                 text(body, getText(R.string.firmware_phone_experimental), 15, AMBER);
-            } else if (device == Device.LEGACY_PHONE && FirmwareDownload.have(this) == 0) {
-                button(body, getString(R.string.phone_use_current), v -> switchFirmware(false));
             }
         }
         if (DownloadService.localRunning()) {
@@ -938,6 +946,7 @@ public final class SetupActivity extends Activity {
         super.onActivityResult(request, result, data);
         if (request == 42 && result == RESULT_OK && data != null && data.getData() != null
                 && !DownloadService.running() && !Kernel.hasFirmware(this)
+                && (Device.firmware(this) != Device.PHONE_18_PRO_MAX || (phoneCpu != null && phoneCpu.supported))
                 && !FirmwareDownload.downloaded(this) && FirmwareDownload.have(this) == 0
                 && Setup.storageOkLocal(this)) {
             DownloadService.startLocal(this, data.getData());

@@ -67,7 +67,7 @@ COPY docker/ /opt/idroid/docker/
 RUN chmod +x /opt/idroid/docker/entrypoint.sh /opt/idroid/docker/fetch-firmware.py /opt/idroid/docker/web-panel.py /opt/idroid/tools/panel.py
 
 ENV IDROID_DATA=/data \
-    IDROID_DEVICE=iPhone19,3 \
+    IDROID_DEVICE=iPhone17,1 \
     IDROID_PANEL_BIND=0.0.0.0 \
     IDROID_PANEL_PORT=27042 \
     IDROID_WEB_PORT=8080 \

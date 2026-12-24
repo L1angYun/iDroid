@@ -809,15 +809,28 @@ func syncSpringBoardManagedPrefs(root string, setLockscreen, lockscreen bool, fi
 	return writeFileAtomicWithXattrs(path, data, mode, xattrs)
 }
 
+// The D93AP tree already describes an island. Ask SpringBoard to render its
+// idle fill too, as the panel gain map is absent from the streamed framebuffer.
+func defaultIslandFill(root string) string {
+	identity, err := os.ReadFile(filepath.Join(root, registryDir, identityFile))
+	if err == nil && bytes.HasPrefix(identity, []byte("machine="+phoneDevice+"\n")) {
+		return "yes"
+	}
+	return "no"
+}
+
 func dataCmd(args []string) error {
 	fl := flag.NewFlagSet("data", flag.ExitOnError)
 	root := fl.String("root", "", "the root")
 	ikernel := fl.String("ikernel", "", "ikernel, which runs the firmware's newfs_apfs for the disk")
 	lockscreen := fl.Bool("lockscreen", false, "keep the phone's lock screen")
-	islandFill := fl.String("island-fill", "no", "yes, no, or keep: draw the idle Dynamic Island pill in SpringBoard")
+	islandFill := fl.String("island-fill", "", "yes, no, or keep: draw the idle Dynamic Island pill in SpringBoard (default yes for iPhone 16 Pro, no otherwise)")
 	fl.Parse(args)
 	if *root == "" || fl.NArg() != 0 {
 		usage()
+	}
+	if *islandFill == "" {
+		*islandFill = defaultIslandFill(*root)
 	}
 	if *islandFill != "yes" && *islandFill != "no" && *islandFill != "keep" {
 		usage()

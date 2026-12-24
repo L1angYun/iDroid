@@ -94,11 +94,9 @@
     <string name="firmware_body">适用于 %3$s 的 %5$s %1$s（%2$s），来自 Apple 的服务器：只下载 iDroid 用到的部分，共 %4$s。</string>
     <string name="firmware_phone_experimental">iPhone 18 Pro Max 仍在测试中。请使用受支持的 GPU。此镜像需要新的 ARM 指令，部分手机即使通过设备检查，也可能无法完成安装或启动。</string>
     <string name="phone_cpu_check">正在检查此镜像需要的 ARM 指令…</string>
-    <string name="phone_cpu_missing">此手机缺少 iPhone 18 Pro Max 固件所需的 ARM 指令（%1$s）。可以改用 iPhone 14 镜像，同样支持读取 NFC 标签。</string>
+    <string name="phone_cpu_missing">此手机缺少 iPhone 18 Pro Max 固件所需的 ARM 指令（%1$s）。请选择 iPhone 16 Pro 或 iPhone 14，两者均支持读取 NFC 标签。</string>
     <string name="phone_cpu_unknown">处理器检测未完成，建议在下载镜像前重试。</string>
-    <string name="phone_legacy_selected">已选择 iPhone 14（iOS 27.2.1）</string>
-    <string name="phone_use_legacy">改用 iPhone 14（iOS 27.2.1）</string>
-    <string name="phone_use_current">返回 iPhone 18 Pro Max</string>
+    <string name="phone_firmware_model">iPhone 机型</string>
     <string name="firmware_installed">固件已安装。</string>
     <string name="firmware_metered">当前是计费网络（移动数据？），下载量为 %1$s。</string>
     <string name="firmware_download">下载</string>

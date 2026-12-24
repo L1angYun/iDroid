@@ -17,6 +17,8 @@ static ssize_t pread(int fd, void* dst, size_t size, off_t offset) {
 #include "../../kernel/loader.cpp"
 
 static bool test_mac;
+static idroid::identity::Identity test_identity;
+const idroid::identity::Identity& idroid::identity::get() { return test_identity; }
 bool idroid::identity::mac() { return test_mac; }
 uint32_t idroid::g_log_mask;
 void idroid::logf(const char*, ...) {}
@@ -80,10 +82,18 @@ static void check_macho_header() {
 
 int main() {
   using namespace idroid::loader;
+  assert(has_24b156_layout());  // Original iPhone 14.
   assert(cpu_subtype() == 2);
   assert(is_subcache_file("dyld_shared_cache_arm64e.01"));
   assert(!is_subcache_file("dyld_shared_cache_arm64e_x1.01"));
+  // A newer firmware can still use ordinary arm64e. It must not touch
+  // the old compositor or audio addresses, even with a model override.
+  strcpy(test_identity.os_build, "24C101");
+  assert(!has_24b156_layout());
+  assert(cpu_subtype() == 2);
+  assert(is_subcache_file("dyld_shared_cache_arm64e.03.dylddata"));
   g_cache_name = kArm64eX1Cache;
+  assert(!has_24b156_layout());
   assert(cpu_subtype() == 12);
   assert(is_subcache_file("dyld_shared_cache_arm64e_x1.03.dylddata"));
   assert(!is_subcache_file("dyld_shared_cache_arm64e_x1"));

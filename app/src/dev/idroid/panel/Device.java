@@ -17,8 +17,24 @@ import java.nio.file.Files;
  * phone.
  */
 enum Device {
+    // iPhone 16 Pro (D93AP). All iPhone images install into this one slot.
+    PHONE(PhoneFirmware.PRO, "iPhone 16 Pro", "iPhone", "iOS", "27.3.1", "24C101", null,
+            "https://updates.cdn-apple.com/2026FallFCS/b43ae717-54e3-486d-a78d-82580daef75d/"
+                    + "iPhone17,1_27.3.1_24C101_Restore.ipsw",
+            13080907228L,
+            new String[] {
+                    "Firmware/all_flash/DeviceTree.d93ap.im4p",
+                    "141-82350-115.dmg",
+                    "141-80949-115.dmg.aea",
+                    "141-80797-114.dmg.aea",
+                    "141-81786-105.dmg.aea"
+            },
+            // fwprep checks the uncompressed tree (67279 bytes) and App cryptex (16777216).
+            new long[] {67287L, 9162870L, 553648128L, 2483027968L, 9126805504L},
+            new long[] {16_000_000_000L, 6_500_000_000L, 10_000_000L, 10_000_000L, 300_000_000L},
+            53_000_000_000L, 1206f / 2622f, 1206),
     // iPhone 18 Pro Max (V64AP). This IPSW also contains V63AP and V64sAP.
-    PHONE("iPhone19,3", "iPhone 18 Pro Max", "iPhone", "iOS", "27.3.1", "24C101", null,
+    PHONE_18_PRO_MAX(PhoneFirmware.PRO_MAX, "iPhone 18 Pro Max", "iPhone", "iOS", "27.3.1", "24C101", null,
             "https://updates.cdn-apple.com/2026FallFCS/0c005b40-e91c-4d78-a2d3-0f4a00b8c40e/"
                     + "iPhone19,2,iPhone19,3,iPhone19,7_27.3.1_24C101_Restore.ipsw",
             14081075862L,
@@ -33,8 +49,8 @@ enum Device {
             new long[] {69114L, 9162870L, 570425344L, 2483027968L, 9797894144L},
             new long[] {17_000_000_000L, 6_500_000_000L, 10_000_000L, 10_000_000L, 300_000_000L},
             55_000_000_000L, 1320f / 2868f, 1320),
-    // Metadata for a previous installation in the same slot. Never offered as a second root.
-    LEGACY_PHONE("iPhone14,7", "iPhone 14", "iPhone", "iOS", "27.2.1", "24B156", null,
+    // iPhone 14 (D27AP) uses ikernel's built-in identity and the original notch.
+    LEGACY_PHONE(PhoneFirmware.LEGACY, "iPhone 14", "iPhone", "iOS", "27.2.1", "24B156", null,
             "https://updates.cdn-apple.com/2026FallFCS/c88fcdd7-5c0b-4f57-81f3-42fc081327fc/"
                     + "iPhone14,7_27.2.1_24B156_Restore.ipsw",
             11435790353L,
@@ -166,7 +182,7 @@ enum Device {
      * of the App Store's kind, and room for iDroid's own daemons, which are built for it.
      */
     boolean ios() {
-        return this == PHONE || this == PAD;
+        return phone() || this == PAD;
     }
 
     /** Whether the device runs tvOS, as an Apple TV and a HomeView do. */
@@ -218,31 +234,34 @@ enum Device {
         return new File(home, "root/sbin/launchd").exists();
     }
 
-    /**
-     * The original iPhone 14 uses ikernel's built-in identity. Other phones always have
-     * the identity file fwprep writes from the tree, including local IPSW installs which
-     * keep no downloaded files. An empty slot always installs the current firmware.
-     */
-    static boolean legacyPhone(Context c) {
-        return PHONE.installed(c) && !new File(c.getFilesDir(), "root/System/Library/Caches/idroid/identity").isFile();
+    boolean phone() {
+        return this == PHONE || this == PHONE_18_PRO_MAX || this == LEGACY_PHONE;
     }
 
-    /** Metadata for the installed firmware. The phone slot and all its data stay PHONE. */
+    String defaultIsland() {
+        return this == PHONE ? "always" : this == PHONE_18_PRO_MAX ? "activities" : "off";
+    }
+
+    /** Metadata for the installed or selected firmware. The phone slot and its data stay PHONE. */
     Device profile(Context c) {
-        return this == PHONE && legacyPhone(c) ? LEGACY_PHONE : this;
+        if (this != PHONE) return this;
+        android.content.SharedPreferences prefs = c.getSharedPreferences("panel", Context.MODE_PRIVATE);
+        String machine = PhoneFirmware.model(c.getFilesDir(), prefs.getString("install_phone_model", null),
+                prefs.getBoolean("install_iphone14", false), PHONE_18_PRO_MAX.deviceTree(), LEGACY_PHONE.deviceTree());
+        if (PHONE_18_PRO_MAX.model.equals(machine)) return PHONE_18_PRO_MAX;
+        if (LEGACY_PHONE.model.equals(machine)) return LEGACY_PHONE;
+        return PHONE;
     }
 
-    // Only the firmware picker can opt into a legacy download. Both images
-    // use the PHONE slot. This choice must survive a paused download.
     static Device firmware(Context c) {
-        Device slot = current(c);
-        return slot == PHONE && c.getSharedPreferences("panel", Context.MODE_PRIVATE)
-                .getBoolean("install_iphone14", false) ? LEGACY_PHONE : slot;
+        return current(c).profile(c);
     }
 
-    static void chooseLegacyFirmware(Context c, boolean legacy) {
+    /** Keep the image across paused downloads, then defer to the installed identity. */
+    static void choosePhoneFirmware(Context c, Device image) {
+        if (image != null && !image.phone()) throw new IllegalArgumentException(image.model);
         c.getSharedPreferences("panel", Context.MODE_PRIVATE).edit()
-                .putBoolean("install_iphone14", legacy).apply();
+                .remove("install_iphone14").putString("install_phone_model", image == null ? null : image.model).apply();
     }
 
     /** Resolve the same physical panel for the settings preview and both guest renderers. */

@@ -200,6 +200,7 @@ jobs:
             app/src/dev/idroid/panel/PhoneDisplay.java tests/android/PhoneDisplayTest.java \
             app/src/dev/idroid/panel/NfcProtocol.java tests/android/NfcProtocolTest.java \
             app/src/dev/idroid/panel/PhoneCpu.java tests/android/PhoneCpuTest.java \
+            app/src/dev/idroid/panel/PhoneFirmware.java tests/android/PhoneFirmwareTest.java \
             app/src/dev/idroid/panel/AudioCatchUp.java tests/android/AudioCatchUpTest.java \
             app/src/dev/idroid/panel/RealPath.java \
             app/src/dev/idroid/panel/SileoBootstrap.java app/src/dev/idroid/panel/SileoDownload.java \
@@ -255,7 +256,7 @@ jobs:
             app/src/dev/idroid/panel/LockScreen.java tests/android/LockScreenTest.java \
             app/src/dev/idroid/panel/CellularMapping.java tests/android/CellularMappingTest.java
           for cls in SileoBootstrapTest PhoneDisplayTest AudioCatchUpTest PosterCacheTest IconCacheTest MacDesktopTest ScrollPacingTest MacKeyMapTest \
-                     NfcProtocolTest PhoneCpuTest ExternalTrackpadTest AvcProtocolTest BluetoothDiscoveryTest BluetoothAttributesTest \
+                     NfcProtocolTest PhoneCpuTest PhoneFirmwareTest ExternalTrackpadTest AvcProtocolTest BluetoothDiscoveryTest BluetoothAttributesTest \
                      BluetoothSinkTest BluetoothHandoffTest TorchLinkTest FirmwareChunkLogTest \
                      FirmwareConnectionsTest IpaSpaceTest IpaPayloadTest \
                      InstallJobsTest MotionAxesTest BundleAssetsTest FirmwareRangeTest PanelOutboxTest PanelOutputTest \
@@ -378,7 +379,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        phone: ['iPhone 18 Pro Max', 'iPhone 14']
+        phone: ['iPhone 16 Pro', 'iPhone 18 Pro Max', 'iPhone 14']
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 40
     steps:
@@ -417,6 +418,9 @@ jobs:
           if [[ "$PHONE" == 'iPhone 14' ]]; then
             url="$LEGACY_IPSW_URL"
             sha=ebff2c5b5f11cf3d77fae9e1e3d245548e46b741cfc39d121ba1f1e87f56f854
+          elif [[ "$PHONE" == 'iPhone 16 Pro' ]]; then
+            url='https://updates.cdn-apple.com/2026FallFCS/b43ae717-54e3-486d-a78d-82580daef75d/iPhone17,1_27.3.1_24C101_Restore.ipsw'
+            sha=e5e1260db85cb0dd1b6c277696e5e6ea06df5d16892e575688c3d16a8c42af1e
           else
             url='https://updates.cdn-apple.com/2026FallFCS/0c005b40-e91c-4d78-a2d3-0f4a00b8c40e/iPhone19,2,iPhone19,3,iPhone19,7_27.3.1_24C101_Restore.ipsw'
             sha=c254759699eac84ace2dff0b27c58da86d9a9a0a1f3d4d31aa417c81084cc07c
@@ -446,26 +450,35 @@ jobs:
                echo '::notice::This CPU lacks CSSC or PAuth_LR. Verifying extraction only. Data volume creation and boot are untested.' ;;
             *) exit "$status" ;;
           esac
-      - name: Extract the default profile and check the cache, identity and indicator assets
-        if: matrix.phone == 'iPhone 18 Pro Max'
+      - name: Check the 24C101 cache, identity and indicator assets
+        if: matrix.phone != 'iPhone 14'
         env:
-          NATIVE: ${{ steps.cpu.outputs.native }}
+          PHONE: ${{ matrix.phone }}
+          NATIVE: ${{ matrix.phone == 'iPhone 16 Pro' || steps.cpu.outputs.native == 'true' }}
         run: |
           set -o pipefail
           root="$RUNNER_TEMP/root"
           options=(-extract-only)
           if [[ "$NATIVE" == true ]]; then options=(-ikernel "$PWD/build/android/ikernel"); fi
+          if [[ "$PHONE" == 'iPhone 16 Pro' ]]; then
+            # Test fwprep's implicit default and a standard arm64e cache.
+            expected=(machine=iPhone17,1 board=D93AP target_type=D93 panel_width=1206 panel_height=2622)
+            cache=dyld_shared_cache_arm64e
+          else
+            options+=(-device iPhone19,3)
+            expected=(machine=iPhone19,3 board=V64AP target_type=V64 panel_width=1320 panel_height=2868)
+            cache=dyld_shared_cache_arm64e_x1
+          fi
           build/host/fwprep install -local-ipsw -firmware "$RUNNER_TEMP/firmware" \
             -root "$root" "${options[@]}" < "$RUNNER_TEMP/phone.ipsw" \
             2>&1 | grep -v '^progress ' | tail -40
           identity="$root/System/Library/Caches/idroid/identity"
-          for line in machine=iPhone19,3 board=V64AP target_type=V64 os_version=27.3.1 os_build=24C101 \
-                      panel_width=1320 panel_height=2868 panel_ppi=460; do
+          for line in "${expected[@]}" os_version=27.3.1 os_build=24C101 panel_ppi=460; do
             grep -Fx "$line" "$identity"
           done
           test -s "$root/sbin/launchd"
           cryptex="$root/private/preboot/Cryptexes"
-          test -s "$cryptex/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e_x1"
+          test -s "$cryptex/OS/System/Library/Caches/com.apple.dyld/$cache"
           library="$cryptex/ExclaveOS/System/ExclaveKit/System/Library"
           test -d "$library/PrivateFrameworks/SILManagerAssets.framework"
           test -d "$library/Frameworks/SILManagerComponent.framework/secureindicatorassets"
@@ -475,7 +488,7 @@ jobs:
             test ! -e "$RUNNER_TEMP/disks/disk0s1"
           fi
       - name: Verify the data volume from native newfs_apfs on compatible CPUs
-        if: matrix.phone == 'iPhone 14' || steps.cpu.outputs.native == 'true'
+        if: matrix.phone != 'iPhone 18 Pro Max' || steps.cpu.outputs.native == 'true'
         run: |
           root="$RUNNER_TEMP/root"
           test -e "$root/.system-volume"

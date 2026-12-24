@@ -105,7 +105,13 @@ install_phone_registry() (
   mkdir -p "$root/$(dirname "$version")"
   adb exec-out $AS cat "$D/root/$version" > "$root/$version"
   if grep -aq 24C101 "$root/$version"; then
-    tree=work/fw/dt/v64ap.dtree
+    # Both phone images use 24C101. Do not select a board from the build number alone.
+    model=$(dsh "sed -n 's/^machine=//p' $D/root/System/Library/Caches/idroid/identity" | tr -d '\r')
+    case "$model" in
+      iPhone17,1) tree=work/fw/dt/d93ap.dtree ;;
+      iPhone19,3) tree=work/fw/dt/v64ap.dtree ;;
+      *) echo "Unknown 24C101 iPhone identity in $D/root" >&2; exit 1 ;;
+    esac
   elif grep -aq 24B156 "$root/$version"; then
     tree=work/fw/dt/d27ap.dtree
   else

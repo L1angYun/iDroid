@@ -104,9 +104,10 @@ static bool g_test_homeview = false;
 
 static identity::Identity g_test_identity;
 static bool g_test_model_overridden = false;
+static unsigned g_test_display_scale = 2;
 
 namespace identity {
-unsigned display_scale() { return 2; }
+unsigned display_scale() { return g_test_display_scale; }
 bool mac() { return g_test_mac; }
 bool homeview() { return g_test_homeview; }
 bool tv() { return g_test_tv || homeview(); }
@@ -2484,6 +2485,24 @@ int main() {
     expect(excluded ? "camera excluded" : "camera accelerated",
            child > 0 && waitpid(child, &status, 0) == child && status == 0, 1);
   }
+  auto check_island = [](uint32_t location, uint32_t subtype, uint32_t radius, uint32_t scale) {
+    std::string match;
+    putCStr(match, "<dict><key>IONameMatch</key><string>product</string></dict>");
+    const uint64_t node = ask_port(2873, mig::Kobj::kIoMain, 0, match);
+    expect("find product", node != ~0ull, 1);
+    auto check_property = [&](const char* key, std::initializer_list<uint32_t> values) {
+      std::string request, reply, want;
+      putCStr(request, key);
+      put32(request, 16);
+      for (uint32_t v : values) put32(want, v);
+      expect(key, ask(2812, static_cast<uint32_t>(node), request, &reply), 0);
+      expect(key, reply.size() >= 4 + want.size() && u32At(reply, 0) == want.size() &&
+                  reply.compare(4, want.size(), want) == 0, 1);
+    };
+    check_property("island-notch-location", {location});
+    check_property("artwork-device-subtype", {subtype});
+    check_property("display-corner-radius", {radius * scale, scale});
+  };
   // --dynamic-island: /product says it has an island, with the shape of the island iPhone
   // nearest the panel (an iPhone 15's 393 x 852 pt at 2x: subtype 2556, 55 pt corners).
   // Without it, /product stays the notch's (the parent's registry, below).
@@ -2495,23 +2514,7 @@ int main() {
       expect("requested island", iokit::has_dynamic_island(), 1);
       iokit::g_panel_width = 786;
       iokit::g_panel_height = 1704;
-      std::string match;
-      putCStr(match, "<dict><key>IONameMatch</key><string>product</string></dict>");
-      const uint64_t node = ask_port(2873, mig::Kobj::kIoMain, 0, match);
-      expect("find product", node != ~0ull, 1);
-      std::string reply;
-      for (auto [key, want] : {std::pair<const char*, std::string>{"island-notch-location", std::string("\1\0\0\0", 4)},
-                               {"artwork-device-subtype", std::string("\xfc\x09\0\0", 4)},
-                               {"display-corner-radius", std::string("\x6e\0\0\0\2\0\0\0", 8)}}) {
-        std::string ask_key;
-        putCStr(ask_key, key);
-        put32(ask_key, 16);
-        expect(key, ask(2812, static_cast<uint32_t>(node), ask_key, &reply), 0);
-        if (reply.size() < 4 + want.size() || u32At(reply, 0) != want.size() || reply.substr(4, want.size()) != want) {
-          printf("FAIL island %s\n", key);
-          ++failures;
-        }
-      }
+      check_island(1, 2556, 55, 2);
       fflush(stdout);
       _exit(failures ? 1 : 0);
     }
@@ -2528,15 +2531,34 @@ int main() {
       bool ok = fwrite(bytes.data(), 1, bytes.size(), f) == bytes.size();
       return fclose(f) == 0 && ok;
     };
+    // An existing nonzero sensor position (0x90 on D93AP) is preserved,
+    // including when an alternate layout is selected for an island phone.
     for (auto& [key, value] : product.dict)
-      if (key == "props") value.dict.emplace_back("island-notch-location", Val::data(std::string("\1\0\0\0", 4)));
+      if (key == "props") value.dict.emplace_back("island-notch-location", Val::data(std::string("\x90\0\0\0", 4)));
     std::string native("\xd3\x00\x00\x00", 4);
     encode(product, true, native);
     if (!write_registry(native)) return 2;
-    pid_t child = fork();
-    if (child == 0) _exit(iokit::has_dynamic_island() ? 0 : 1);
-    int status = 0;
-    expect("native island without override", child > 0 && waitpid(child, &status, 0) == child && status == 0, 1);
+    // Both native island presets keep the artwork subtype at 2x while
+    // the corner radius and backing scale follow the rendered panel.
+    for (unsigned scale : {2u, 3u}) {
+      for (unsigned width : {402u, 440u}) {
+        fflush(stdout);
+        pid_t child = fork();
+        if (child == 0) {
+          const unsigned height = width == 402 ? 874 : 956;
+          g_test_display_scale = scale;
+          iokit::g_panel_width = width * scale;
+          iokit::g_panel_height = height * scale;
+          expect("native island without override", iokit::has_dynamic_island(), 1);
+          check_island(0x90, height * 3, 62, scale);
+          fflush(stdout);
+          _exit(failures ? 1 : 0);
+        }
+        int status = 0;
+        expect(width == 402 ? "iPhone 16 Pro island" : "iPhone 18 Pro Max island",
+               child > 0 && waitpid(child, &status, 0) == child && status == 0, 1);
+      }
+    }
     if (!write_registry(registry)) return 2;
   }
 

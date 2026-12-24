@@ -20,7 +20,8 @@ const phoneModel = "iPhone14,7" // Legacy root with implicit identity, distinct 
 
 // The built-in panels, in pixels and pixels an inch, by model (Apple's published sizes).
 var panels = map[string][3]int{
-	phoneDevice:         {1320, 2868, 460}, // iPhone 18 Pro Max
+	phoneDevice:         {1206, 2622, 460}, // iPhone 16 Pro
+	proMaxDevice:        {1320, 2868, 460}, // iPhone 18 Pro Max
 	"HomeAccessory17,1": {1088, 1088, 220},
 	"AppleTV14,1":       {3840, 2160, 160},
 	"Watch7,1":          {352, 430, 326}, "Watch7,3": {352, 430, 326}, // Series 9, 41 mm

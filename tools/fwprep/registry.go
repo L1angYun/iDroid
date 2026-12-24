@@ -244,6 +244,18 @@ var phoneAdded = map[string][]kv{
 	},
 }
 
+// iPhone 16 Pro (D93AP). Chip and board IDs from the restore manifest, US model
+// and order numbers from EveryMac's iPhone17,1 entry.
+var proFills = map[string][]byte{
+	"serial-number":           []byte("F2LXJ0NN0D93\x00"),
+	"mlb-serial-number":       []byte("C07D93000000000AB\x00"),
+	"region-info":             []byte("LL/A\x00"),
+	"model-number":            []byte("MYMC3\x00"),
+	"regulatory-model-number": []byte("A3083\x00"),
+	"chip-id":                 u32(0x8140),
+	"board-id":                u32(0x0C),
+}
+
 // iPhone 18 Pro Max (V64AP). Chip and board IDs from the 24C101 restore manifest,
 // US model and order numbers from EveryMac's iPhone19,3 entry. As on other devices
 // the serials are placeholders until the root has its own device identity.
@@ -448,7 +460,10 @@ func buildRegistryWithIdentity(dt *dtNode, camera bool, devID *deviceIdentity) *
 	id := &ids{0x100000100}
 	deviceFills, deviceAdded = nil, phoneAdded
 	m, _ := dt.prop("model")
-	if cstr(m) == phoneDevice {
+	switch cstr(m) {
+	case phoneDevice:
+		deviceFills = proFills
+	case proMaxDevice:
 		deviceFills = proMaxFills
 	}
 	watch := strings.HasPrefix(cstr(m), "Watch")

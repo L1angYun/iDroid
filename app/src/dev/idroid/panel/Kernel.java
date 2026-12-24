@@ -228,7 +228,7 @@ final class Kernel {
         }
         String islandOverride = device == Device.PHONE ? BootStats.dynamicIslandOverride(extra) : null;
         String islandMode = device == Device.PHONE
-                ? BootStats.resolveDynamicIslandMode(panelPrefs.getString(DYNAMIC_ISLAND, "off"), extra)
+                ? BootStats.resolveDynamicIslandMode(panelPrefs.getString(DYNAMIC_ISLAND, profile.defaultIsland()), extra)
                 : "off";
         boolean islandFill = "always".equals(islandMode);
         // Guest file staging, fwprep helpers, and locale sync touch different paths from gpu-host

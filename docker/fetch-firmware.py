@@ -18,6 +18,22 @@ import zlib
 CONTENT_RANGE_RE = re.compile(r"^bytes (\d+)-(\d+)/(\d+|\*)$")
 
 DEVICES = {
+    "iPhone17,1": {
+        "name": "iPhone 16 Pro (iOS 27.3.1 / 24C101)",
+        "ipsw_size": 13080907228,
+        "url": (
+            "https://updates.cdn-apple.com/2026FallFCS/"
+            "b43ae717-54e3-486d-a78d-82580daef75d/"
+            "iPhone17,1_27.3.1_24C101_Restore.ipsw"
+        ),
+        "members": {
+            "Firmware/all_flash/DeviceTree.d93ap.im4p": 67287,
+            "141-82350-115.dmg": 9162870,
+            "141-80949-115.dmg.aea": 553648128,
+            "141-80797-114.dmg.aea": 2483027968,
+            "141-81786-105.dmg.aea": 9126805504,
+        },
+    },
     "iPhone19,3": {
         "name": "iPhone 18 Pro Max (iOS 27.3.1 / 24C101)",
         "ipsw_size": 14081075862,
@@ -295,7 +311,7 @@ def fetch_member(url: str, out_dir: str, m: dict) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Fetch iDroid IPSW firmware members via HTTP Range.")
-    ap.add_argument("--device", default="iPhone19,3", choices=sorted(DEVICES))
+    ap.add_argument("--device", default="iPhone17,1", choices=sorted(DEVICES))
     ap.add_argument("--out", required=True, help="Destination directory for firmware files")
     args = ap.parse_args()
 

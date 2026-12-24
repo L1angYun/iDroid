@@ -6,7 +6,7 @@ final class PhoneDisplay {
     static final String PREFS = "phone-display", WIDTH = "points", SCALE = "scale";
     static final String PIXEL_PERFECT = "pixel-perfect", IMMERSIVE = "immersive";
     static final float TALL_MAX = 5f / 2;
-    static final int AUTO = -1, IPHONE_14 = -2, IPHONE_18_PRO_MAX = 440;
+    static final int AUTO = -1, IPHONE_14 = -2, IPHONE_16_PRO = 402, IPHONE_18_PRO_MAX = 440;
     static final int DEFAULT = 0;  // No stored width. Resolve against the actual panel.
 
     // A 1200 x 2608 panel (e.g. Xiaomi 17 Pro Max) has 400 pt across at 3x.
@@ -21,7 +21,7 @@ final class PhoneDisplay {
     // 360 pt at 3x is 1080 pixels wide: on the many 1080 x 2340 (19.5:9) phones, such as the
     // Galaxy A56, the tall-screen height below makes it exactly the panel's resolution, so iOS
     // draws no more pixels than the screen has. kernel/identity.cpp accepts the same widths.
-    static final int[] WIDTHS = {320, 346, 360, 390, 406, IPHONE_18_PRO_MAX, 460, 520};
+    static final int[] WIDTHS = {320, 346, 360, 390, IPHONE_16_PRO, 406, IPHONE_18_PRO_MAX, 460, 520};
     private final int shortSide, longSide, usableHeight;
     private final boolean fillTall;
     final int requestedWidth, points, quality, scale, width, height;
@@ -62,8 +62,8 @@ final class PhoneDisplay {
             points = 390;
         } else if (requested == AUTO) {
             requestedWidth = AUTO;
-            points = fullPanel(shortSide, longSide) && usableHeight != longSide
-                    ? 390 : autoPoints(shortSide, longSide, scale, fillTall);
+            int fit = autoPoints(shortSide, longSide, scale, fillTall);
+            points = fit > 390 && usableHeight != longSide ? 390 : fit;
         } else {
             int valid = 390;
             for (int w : WIDTHS) if (w == requested) valid = w;
@@ -80,6 +80,7 @@ final class PhoneDisplay {
         // Named presets retain the exact UIKit layout even under Immersive.
         if (requested == AUTO && points == 400) height = usableHeight;
         else if (requested == IPHONE_14) height = 844 * scale;
+        else if (points == IPHONE_16_PRO) height = 874 * scale;
         else if (requested == IPHONE_18_PRO_MAX) height = 956 * scale;
         else height = 2 * Math.round(points * ratio / 2) * scale;
     }
@@ -88,7 +89,7 @@ final class PhoneDisplay {
     enum AutoFit { NATIVE, FITS, MIN_WIDTH, FALLBACK }
 
     /**
-     * Uses an exact 3x fit on 1200 x 2608. Otherwise picks the largest stock-or-smaller
+     * Uses exact fits on 1200 x 2608 and the 16 Pro panel. Otherwise picks the largest stock-or-smaller
      * width (<= 390 pt) whose rendered pixels fit within the
      * host panel's short side so iOS does not supersample above the physical screen (e.g. 360 pt
      * -> 1080x2340@3 on 1080p phones instead of 1170x2538@3). When no supported width fits at the
@@ -102,6 +103,8 @@ final class PhoneDisplay {
 
     static int autoPoints(int shortSide, int longSide, int scale, boolean fillTall) {
         if (scale == 3 && fullPanel(shortSide, longSide)) return 400;
+        if ((scale == 2 || scale == 3) && shortSide == IPHONE_16_PRO * scale && longSide == 874 * scale)
+            return IPHONE_16_PRO;
         if (!phoneAspect(shortSide, longSide, fillTall) || scale <= 0) return 390;
         int best = WIDTHS[0];
         for (int w : WIDTHS) {

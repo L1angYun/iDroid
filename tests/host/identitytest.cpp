@@ -41,7 +41,7 @@ using namespace idroid;
 static int failures;
 
 // PhoneDisplay.WIDTHS, in app/src/dev/idroid/panel/PhoneDisplay.java.
-static const int kWidths[] = {320, 346, 360, 390, 406, 440, 460, 520};
+static const int kWidths[] = {320, 346, 360, 390, 402, 406, 440, 460, 520};
 
 // The mode PhoneDisplay makes for these points and scale on a panel of shortSide x longSide
 // (0 x 0: no panel known), as its constructor works it out.
@@ -50,7 +50,9 @@ static std::string phone_display(int points, int scale, int shortSide, int longS
   float ratio = shortSide > 0 ? static_cast<float>(longSide) / shortSide : 0;
   if (fillTall && ratio > 21.0f / 9) ratio = std::fmin(ratio, 5.0f / 2);
   else if (ratio < 844.0f / 390 || ratio > 21.0f / 9) ratio = 844.0f / 390;
-  int height = points == 440 ? 956 * scale : 2 * static_cast<int>(std::lround(points * ratio / 2)) * scale;
+  int height = 2 * static_cast<int>(std::lround(points * ratio / 2)) * scale;
+  if (points == 402) height = 874 * scale;
+  if (points == 440) height = 956 * scale;
   char spec[32];
   snprintf(spec, sizeof spec, "%dx%d@%d", points * scale, height, scale);
   return spec;
@@ -80,8 +82,23 @@ int main() {
   std::string caches = std::string(dir) + "/System/Library/Caches/idroid";
   for (const char* sub : {"/System", "/System/Library", "/System/Library/Caches", "/System/Library/Caches/idroid"})
     mkdir((std::string(dir) + sub).c_str(), 0755);
+  // A firmware without an identity file remains the original iPhone 14. Test
+  // it before the parent loads the iPhone 16 Pro's explicit identity.
+  pid_t legacy = fork();
+  if (legacy == 0) {
+    path::set_root(dir);
+    const auto& id = identity::get();
+    _exit(identity::phone() && !strcmp(id.machine, "iPhone14,7") && !strcmp(id.board, "D27AP") &&
+          id.panel_width == 1170 && id.panel_height == 2532 && id.panel_ppi == 460 ? 0 : 1);
+  }
+  int legacy_status = -1;
+  if (legacy <= 0 || waitpid(legacy, &legacy_status, 0) != legacy || legacy_status != 0) {
+    fprintf(stderr, "FAIL legacy iPhone 14 fallback\n");
+    ++failures;
+  }
   if (FILE* f = fopen((caches + "/identity").c_str(), "w")) {
-    fputs("machine=iPhone15,2\n", f);
+    fputs("machine=iPhone17,1\nboard=D93AP\ntarget_type=D93\nos_build=24C101\nos_version=27.3.1\n"
+          "panel_width=1206\npanel_height=2622\npanel_ppi=460\n", f);
     fclose(f);
   }
   // Verify iPad MobileGestalt cache handling in an isolated child process before loading the phone root.
@@ -186,6 +203,14 @@ int main() {
   }
 
   path::set_root(dir);
+  const auto& phone = identity::get();
+  if (!identity::phone() || !identity::ios() || strcmp(phone.machine, "iPhone17,1") ||
+      strcmp(phone.board, "D93AP") || strcmp(phone.target_type, "D93") ||
+      strcmp(phone.os_build, "24C101") || strcmp(phone.os_version, "27.3.1") ||
+      phone.panel_width != 1206 || phone.panel_height != 2622 || phone.panel_ppi != 460) {
+    fprintf(stderr, "FAIL iPhone 16 Pro root identity\n");
+    ++failures;
+  }
 
   // Every width at both backing scales: the stock aspect (no panel), the Galaxy A56's
   // 1080 x 2340 (19.5:9), a 20:9 phone and the 21:9 limit.
@@ -220,8 +245,14 @@ int main() {
     ++failures;
   }
 
-  // The iPhone 18 Pro Max has 440 x 956 points at either backing scale.
+  // Named island presets have 460 ppi at 3x and 307 ppi at 2x.
   for (int scale : {2, 3}) {
+    if (!identity::configure_display(phone_display(402, scale, 1224, 2992, true).c_str()) ||
+        identity::get().panel_width != 402u * scale || identity::get().panel_height != 874u * scale ||
+        identity::get().panel_ppi != (scale == 3 ? 460u : 307u)) {
+      fprintf(stderr, "FAIL iPhone 16 Pro panel at %dx\n", scale);
+      ++failures;
+    }
     if (!identity::configure_display(phone_display(440, scale, 1080, 2400).c_str()) ||
         identity::get().panel_width != 440u * scale || identity::get().panel_height != 956u * scale ||
         identity::get().panel_ppi != (scale == 3 ? 460u : 307u)) {
@@ -240,6 +271,8 @@ int main() {
   expect("1200x2608@2", false);
   expect("1200x2610@3", false);
   expect("1200x2608@3junk", false);
+  expect("1206x2628@3", false);   // taller than the iPhone 16 Pro preset
+  expect("804x1744@2", false);    // shorter than the iPhone 16 Pro preset
   expect("1320x2856@3", false);   // the 440 pt preset is fixed
   expect("1080x2340@4", false);   // no 4x
   expect("1083x2340@3", false);   // not a width it offers
@@ -277,8 +310,8 @@ int main() {
       continue;
     }
     const auto& id = identity::get();
-    if (strcmp(id.machine, model) != 0 || strcmp(id.board, "D27AP") != 0 ||
-        strcmp(id.target_type, "D27") != 0 || strcmp(id.hostname, "iPhone") != 0 ||
+    if (strcmp(id.machine, model) != 0 || strcmp(id.board, "D93AP") != 0 ||
+        strcmp(id.target_type, "D93") != 0 || strcmp(id.hostname, "iPhone") != 0 ||
         !identity::model_overridden()) {
       fprintf(stderr, "FAIL model %s: got machine='%s' board='%s' target='%s' host='%s'\n",
               model, id.machine, id.board, id.target_type, id.hostname);

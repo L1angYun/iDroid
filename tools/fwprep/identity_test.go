@@ -71,6 +71,9 @@ func TestWriteIdentityDevices(t *testing.T) {
 		model, board, target string
 		want                 []string
 	}{
+		{"iPhone17,1", "D93AP", "D93", []string{
+			"panel_width=1206", "panel_height=2622", "panel_ppi=460",
+		}},
 		{"iPhone19,3", "V64AP", "V64", []string{
 			"panel_width=1320", "panel_height=2868", "panel_ppi=460",
 		}},
@@ -156,6 +159,24 @@ func TestWriteIdentitySystemVersion(t *testing.T) {
 	for _, line := range []string{"os_version=", "os_build="} {
 		if strings.Contains(string(b), line) {
 			t.Errorf("identity %q kept a %s it could not read", b, line)
+		}
+	}
+}
+
+func TestPhoneIslandDefault(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, registryDir)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ model, fill string }{
+		{"iPhone17,1", "yes"}, {"iPhone19,3", "no"}, {"iPhone14,7", "no"},
+	} {
+		if err := writeIdentity(dir, identityTree(map[string]string{"model": tc.model})); err != nil {
+			t.Fatal(err)
+		}
+		if got := defaultIslandFill(root); got != tc.fill {
+			t.Errorf("%s idle island = %s, want %s", tc.model, got, tc.fill)
 		}
 	}
 }

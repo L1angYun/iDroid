@@ -46,6 +46,18 @@ public final class PhoneDisplayTest {
         if (fixedImmersive.requestedWidth != PhoneDisplay.IPHONE_14
                 || !fixedImmersive.spec().equals("1170x2532@3"))
             throw new AssertionError("iPhone 14 preset stays stock under Immersive " + fixedImmersive.spec());
+        PhoneDisplay pro = new PhoneDisplay(PhoneDisplay.IPHONE_16_PRO, 3, false, 1224, 2992, 100, true);
+        PhoneDisplay proSaver = new PhoneDisplay(402, PhoneDisplay.AUTO, true, 1080, 2400);
+        if (!pro.spec().equals("1206x2622@3") || !proSaver.spec().equals("804x1748@2")
+                || !fixed.effective(java.util.Arrays.asList("--phone-display", pro.spec())).spec().equals(pro.spec()))
+            throw new AssertionError("iPhone 16 Pro preset " + pro.spec() + ", " + proSaver.spec());
+        for (PhoneDisplay p : new PhoneDisplay[]{pro, proSaver}) {
+            PhoneDisplay auto = new PhoneDisplay(PhoneDisplay.AUTO, p.scale, false, p.width, p.height);
+            if (!auto.nativeFit() || !auto.spec().equals(p.spec()))
+                throw new AssertionError("iPhone 16 Pro Auto " + auto.spec());
+        }
+        if (new PhoneDisplay(PhoneDisplay.AUTO, 3, false, 1206, 2622, 96).points != 390)
+            throw new AssertionError("16 Pro fit with navigation bar");
         PhoneDisplay max = new PhoneDisplay(440, 3, false, 1224, 2992, 100, true);
         if (max.points != 440 || !max.spec().equals("1320x2868@3")
                 || max.effective(java.util.Collections.emptyList()) != max)
@@ -169,7 +181,7 @@ public final class PhoneDisplayTest {
         if (new PhoneDisplay(360, 3).nativeFit()) throw new AssertionError("no panel, no native fit");
         // ikernel refuses a --phone-display width it does not know, and iOS does not boot: these
         // are the widths kernel/identity.cpp accepts and tests/host/identitytest.cpp checks.
-        if (!java.util.Arrays.equals(PhoneDisplay.WIDTHS, new int[] {320, 346, 360, 390, 406, 440, 460, 520}))
+        if (!java.util.Arrays.equals(PhoneDisplay.WIDTHS, new int[] {320, 346, 360, 390, 402, 406, 440, 460, 520}))
             throw new AssertionError("PhoneDisplay.WIDTHS changed: change kernel/identity.cpp too");
         checkNativeRim();
         PhoneDisplay stock = new PhoneDisplay(390, 3);
@@ -226,7 +238,7 @@ public final class PhoneDisplayTest {
     }
 
     private static void fullPanel() {
-        for (int firmware : new int[]{390, 440}) {
+        for (int firmware : new int[]{390, 402, 440}) {
             int choice = PhoneDisplay.defaultWidth(1200, 2608, firmware);
             if (choice != PhoneDisplay.AUTO || PhoneDisplay.defaultWidth(1200, 2670, firmware) != firmware
                     || PhoneDisplay.defaultWidth(0, 0, firmware) != firmware)

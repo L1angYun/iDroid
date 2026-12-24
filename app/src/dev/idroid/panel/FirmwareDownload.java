@@ -34,7 +34,7 @@ import java.util.zip.InflaterInputStream;
 import java.util.zip.ZipException;
 
 /**
- * The firmware, from Apple's servers: of the IPSW (a zip archive, the phone's 14.1 GB) only
+ * The firmware, from Apple's servers: of the IPSW (a zip archive, the 16 Pro's 13.1 GB) only
  * the members iDroid uses, read with byte ranges: the System volume, the device tree and
  * the cryptexes each device needs (OS, App, ExclaveOS). Each goes to files/firmware/NAME.part
  * in chunks of CHUNK bytes, up to the number the user chose at a time (FirmwareConnections;
@@ -177,8 +177,10 @@ final class FirmwareDownload {
     /** How much is on the device: what the guide shows before a download starts again. */
     static long have(Context c) {
         long n = 0;
-        for (String m : Device.firmware(c).members) {
-            long size = sizeOf(c, m);
+        Device device = Device.firmware(c);
+        for (int i = 0; i < device.members.length; i++) {
+            String m = device.members[i];
+            long size = device.sizes[i];
             n += file(c, m).exists() ? size : bytes(chunksGot(c, m, size));
         }
         return n;
@@ -201,12 +203,6 @@ final class FirmwareDownload {
             }
         }
         return deleted;
-    }
-
-    private static long sizeOf(Context c, String member) {
-        Device d = Device.firmware(c);
-        for (int i = 0; i < d.members.length; i++) if (d.members[i].equals(member)) return d.sizes[i];
-        throw new IllegalArgumentException(member);
     }
 
     /** Ends the download where it is (from any thread); run() returns with PAUSED. */

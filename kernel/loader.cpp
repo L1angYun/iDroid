@@ -281,13 +281,20 @@ void make_dynamic_region(const char* guest_dir) {
   register_file(g_cache.dev, g_cache.ino, cache_guest_path());
 }
 
+// A plain arm64e cache name does not distinguish 24B156 from newer builds
+// such as 24C101. The QuartzCore and audio layouts below are 24B156's.
+// A --device-model override does not change the installed firmware.
+bool has_24b156_layout() {
+  return g_cache_name == kArm64eCache && !strcmp(identity::get().os_build, "24B156");
+}
+
 // Where there is a GPU, the window server composites with Metal as it does on a phone:
 // the two functions of QuartzCore that fwprep turned to the CPU renderer in the cache's
 // file (codePatches in tools/fwprep/cache.go) get their first instructions back, in this
 // process's copy of the pages. A word that is neither the patch's nor the original's is
 // another cache: left alone.
 void restore_metal_compositor() {
-  if (g_cache_name == kArm64eX1Cache) return;  // No CPU compositor patches in this cache.
+  if (!has_24b156_layout()) return;
   struct Word { uint64_t addr; uint32_t patched, original; };
   static const Word kWords[] = {
       {0x184301BB4, 0x140DBE09, 0xD503237F},  // AccelServer::renderer: b sw_renderer / pacibsp
@@ -296,7 +303,8 @@ void restore_metal_compositor() {
   };
   for (const Word& w : kWords) {
     auto* p = reinterpret_cast<uint32_t*>(w.addr);
-    if (!vm::range_in_guest(w.addr, 4) || (*p != w.patched && *p != w.original)) {
+    if (!vm::range_in_guest(w.addr, 4) || vm::is_free(w.addr, 4) ||
+        (*p != w.patched && *p != w.original)) {
       logf("ikernel: the cache's QuartzCore is not the one known: the window server stays on the CPU");
       return;
     }
@@ -1052,7 +1060,7 @@ void map_shared_cache(const char* guest_dir) {
   if (identity::ios()) apply_cache_words(host, "idroid-always");
   g_cache_cpu_apps = needs_cpu_apps();
   if (g_cache_cpu_apps) apply_cache_words(host, "idroid-cpu-apps");
-  if (identity::phone() && g_cache_name != kArm64eX1Cache) set_counter_rate();
+  if (identity::phone() && has_24b156_layout()) set_counter_rate();
   std::vector<vm::Range> tsd_text;
   patch_shared_cache_fast_svc(tsd_text);
   make_dynamic_region(guest_dir);

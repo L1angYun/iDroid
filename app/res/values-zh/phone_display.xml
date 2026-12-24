@@ -6,10 +6,11 @@
     <string name="phone_quality">渲染质量</string>
     <string name="phone_quality_no_clock">状态栏不显示时间</string>
     <string name="phone_immersive">沉浸式显示</string>
-    <string name="phone_immersive_detail">在比例超过 21:9 的屏幕上增加界面高度，最高支持 22.5:9。iPhone 14 和 iPhone 18 Pro Max 预设保持固定尺寸，可能留有黑边。逐像素显示仍会将画面按 1:1 居中显示。下次在 iPhone 上启动时生效。</string>
+    <string name="phone_immersive_detail">在比例超过 21:9 的屏幕上增加界面高度，最高支持 22.5:9。以 iPhone 机型命名的预设保持固定尺寸，可能留有黑边。逐像素显示仍会将画面按 1:1 居中显示。下次在 iPhone 上启动时生效。</string>
     <string name="phone_pixel_perfect">逐像素显示</string>
     <string name="phone_pixel_perfect_detail">窗口足够大时，iPhone 画面按 1:1 居中显示，留出黑边。窗口较小时，画面会缩小以适应窗口。</string>
     <string name="phone_points_iphone14">iPhone 14 · 390 × 844 点，适用于键盘遮挡输入框的应用</string>
+    <string name="phone_points_iphone16pro">iPhone 16 Pro · 402 × 874 点</string>
     <string name="phone_points_iphone18pm">iPhone 18 Pro Max · 440 × 956 点</string>
     <string name="phone_points">宽 %1$d 点 · 点数越少，界面越大</string>
     <string name="phone_points_native">宽 %1$d 点 · 以 3× 渲染时与当前屏幕的分辨率一致</string>

@@ -240,9 +240,9 @@ func TestCameraUltraWideWithoutPresets(t *testing.T) {
 	}
 }
 
-// Both newer boards need a copy at D27 for the guest provider, including on a second boot.
+// Other boards need a copy at D27 for the guest provider, including on a second boot.
 func TestCameraBoardProfile(t *testing.T) {
-	for _, profile := range []string{padCameraProfile, proMaxCameraProfile} {
+	for _, profile := range []string{padCameraProfile, proCameraProfile, proMaxCameraProfile} {
 		t.Run(profile, func(t *testing.T) { testCameraBoardProfile(t, profile) })
 	}
 }

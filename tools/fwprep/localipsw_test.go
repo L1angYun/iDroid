@@ -10,6 +10,25 @@ import (
 	"testing"
 )
 
+func TestDefaultPhoneIPSW(t *testing.T) {
+	// D93AP customer erase manifest for 24C101. Check uncompressed member sizes
+	// including the DeviceTree, which is slightly larger in the ZIP.
+	fw := firmwares[phoneDevice]
+	if phoneDevice != "iPhone17,1" || fw.ipswSize != 13080907228 {
+		t.Fatalf("unexpected default %s (%d bytes)", phoneDevice, fw.ipswSize)
+	}
+	want := []ipswMember{
+		{"Firmware/all_flash/DeviceTree.d93ap.im4p", 67279, false},
+		{"141-82350-115.dmg", 16777216, false},
+		{"141-80949-115.dmg.aea", 553648128, true},
+		{"141-80797-114.dmg.aea", 2483027968, true},
+		{"141-81786-105.dmg.aea", 9126805504, true},
+	}
+	if got := fw.members(); !slices.Equal(got, want) {
+		t.Fatalf("unexpected D93AP members: %v", got)
+	}
+}
+
 func TestPhoneExclaveOS(t *testing.T) {
 	// Ap,ExclaveOS in the V64AP restore manifest, stored for direct reads.
 	want := ipswMember{"141-81857-115.dmg.aea", 570425344, true}
@@ -21,7 +40,7 @@ func TestPhoneExclaveOS(t *testing.T) {
 }
 
 func TestLocalIPSW(t *testing.T) {
-	for _, device := range []string{phoneDevice, phoneModel, "Watch7,1", "iPad14,1", macDevice} {
+	for _, device := range []string{phoneDevice, proMaxDevice, phoneModel, "Watch7,1", "iPad14,1", macDevice} {
 		t.Run(device, func(t *testing.T) { testLocalIPSW(t, firmwares[device].members()) })
 	}
 }

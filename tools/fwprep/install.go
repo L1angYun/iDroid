@@ -40,16 +40,26 @@ type firmwareSet struct {
 }
 
 const (
-	phoneDevice = "iPhone19,3"
-	macDevice   = "MacBookAir10,1"
-	tvDevice    = "AppleTV14,1"
+	phoneDevice  = "iPhone17,1"
+	proMaxDevice = "iPhone19,3"
+	macDevice    = "MacBookAir10,1"
+	tvDevice     = "AppleTV14,1"
 )
 
 // The firmwares install knows, by device. Device.java lists the same IPSW members,
 // using their compressed sizes. For a local IPSW check their unpacked sizes here.
 var firmwares = map[string]firmwareSet{
-	// iPhone 18 Pro Max, iOS 27.3.1 (24C101). The IPSW includes three board variants.
+	// iPhone 16 Pro, iOS 27.3.1 (24C101). Only the App cryptex is shared with V64AP.
 	phoneDevice: {
+		ipswSize:    13080907228,
+		systemImage: "141-81786-105.dmg.aea", systemSize: 9126805504,
+		cryptexImage: "141-80797-114.dmg.aea", cryptexSize: 2483027968,
+		appCryptexImage: "141-82350-115.dmg", appCryptexSize: 16777216,
+		exclaveImage: "141-80949-115.dmg.aea", exclaveSize: 553648128,
+		deviceTree: "DeviceTree.d93ap.im4p", deviceTreeSize: 67279,
+	},
+	// iPhone 18 Pro Max, iOS 27.3.1 (24C101). The IPSW includes three board variants.
+	proMaxDevice: {
 		ipswSize:    14081075862,
 		systemImage: "141-81742-106.dmg.aea", systemSize: 9797894144,
 		cryptexImage: "141-80755-113.dmg.aea", cryptexSize: 2483027968,
@@ -404,7 +414,7 @@ Options:`)
 			return fmt.Errorf("macOS data volume: %w", err)
 		}
 	} else {
-		if err := prepareData(*root, *ikernel, false, "no"); err != nil {
+		if err := prepareData(*root, *ikernel, false, defaultIslandFill(*root)); err != nil {
 			return fmt.Errorf("data volume: %w", err)
 		}
 	}

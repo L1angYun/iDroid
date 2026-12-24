@@ -162,7 +162,7 @@ final class FirmwareInstall {
             GuestFiles.cancelAppCryptexBackfill(root);
             if (root.exists() && !deleteTree(root)) throw new IOException("cannot remove the old " + root);
             if (!staging.renameTo(root)) throw new IOException("cannot rename " + staging);
-            if (device == Device.LEGACY_PHONE) Device.chooseLegacyFirmware(context, false);
+            if (device.phone()) Device.choosePhoneFirmware(context, null);
             status.done = total();
             status.phase = Phase.DONE;
             Log.i(TAG, "firmware installed");

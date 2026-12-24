@@ -162,9 +162,11 @@ bool configure_display(const char* spec) {
   // (PhoneDisplayTest and tests/host/identitytest.cpp check both sides).
   unsigned w, h, scale;
   if (sscanf(spec, "%4ux%4u@%1u", &w, &h, &scale) != 3) return false;
-  for (unsigned points : {320u, 346u, 360u, 390u, 406u, 440u, 460u, 520u}) {
-    // The iPhone 18 Pro Max preset is fixed at 440 x 956 pt, including at 2x.
-    if (points == 440 && h != 956 * scale) continue;
+  for (unsigned points : {320u, 346u, 360u, 390u, 402u, 406u, 440u, 460u, 520u}) {
+    // The iPhone 16 Pro and 18 Pro Max presets keep their native layout at
+    // either backing scale, even if the host's screen is taller.
+    const unsigned fixed_height = points == 402 ? 874 : points == 440 ? 956 : 0;
+    if (fixed_height && h != fixed_height * scale) continue;
     if ((scale == 2 || scale == 3) && w == points * scale && h % (2 * scale) == 0 &&
         h >= 2 * ((points * 422 + 195) / 390) * scale && h <= 2 * ((points * 5 + 2) / 4) * scale) {
       char mode[32];
@@ -172,7 +174,7 @@ bool configure_display(const char* spec) {
       if (strcmp(spec, mode)) continue;
       g_id.panel_width = w;
       g_id.panel_height = h;
-      const unsigned native_width = points == 440 ? 1320 : 1170;
+      const unsigned native_width = fixed_height ? points * 3 : 1170;
       g_id.panel_ppi = (460 * w + native_width / 2) / native_width;
       g_scale = scale;
       return true;

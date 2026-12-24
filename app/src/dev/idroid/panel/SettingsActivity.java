@@ -1607,7 +1607,8 @@ public final class SettingsActivity extends Activity {
             android.content.SharedPreferences panelPrefs = getSharedPreferences("panel", MODE_PRIVATE);
             String islandLabel = getString(R.string.settings_dynamic_island);
             // A native island has no notch to switch back to (kernel/iokit.cpp).
-            boolean legacy = Device.legacyPhone(this);
+            Device profile = Device.PHONE.profile(this);
+            boolean legacy = profile == Device.LEGACY_PHONE;
             String activities = getString(R.string.settings_dynamic_island_activities);
             String always = getString(R.string.settings_dynamic_island_always);
             String[] islands = legacy
@@ -1616,7 +1617,7 @@ public final class SettingsActivity extends Activity {
             String[] islandModes = legacy
                     ? new String[]{"off", "activities", "always"} : new String[]{"activities", "always"};
             int islandNow = Math.max(0, java.util.Arrays.asList(islandModes)
-                    .indexOf(panelPrefs.getString(Kernel.DYNAMIC_ISLAND, "off")));
+                    .indexOf(panelPrefs.getString(Kernel.DYNAMIC_ISLAND, profile.defaultIsland())));
             LinearLayout islandGroup = group(null);
             row(islandGroup, islandLabel, islands[islandNow], v -> {
                 ui.choose(islandLabel, islands, islandNow, which -> {
@@ -2533,6 +2534,7 @@ public final class SettingsActivity extends Activity {
     /** A width in points, or Auto (fit to this screen's real resolution without supersampling). */
     private String pointsLabel(int requested, PhoneDisplay current) {
         if (requested == PhoneDisplay.IPHONE_14) return getString(R.string.phone_points_iphone14);
+        if (requested == PhoneDisplay.IPHONE_16_PRO) return getString(R.string.phone_points_iphone16pro);
         if (requested == PhoneDisplay.IPHONE_18_PRO_MAX) return getString(R.string.phone_points_iphone18pm);
         if (requested == PhoneDisplay.AUTO) {
             if (Gpu.cpuChosen(this)) {

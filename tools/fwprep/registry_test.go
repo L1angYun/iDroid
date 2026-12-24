@@ -1470,6 +1470,31 @@ func TestRefreshRegistryClearsMobileGestaltCache(t *testing.T) {
 	})
 }
 
+func TestPhone16ProNativeIsland(t *testing.T) {
+	dt := identityTestTree("iPhone17,1")
+	dt.children = append(dt.children, &dtNode{props: []dtProp{
+		{name: "name", value: []byte("product\x00")},
+		{name: "island-notch-location", value: u32(0x90)},
+	}})
+	reg := buildRegistry(dt, false)
+	for _, tc := range []struct {
+		node, prop string
+		want       uint32
+	}{
+		{"product", "island-notch-location", 0x90},
+		{"chosen", "display-scale", 3},
+	} {
+		node := findRegNode(reg, tc.node)
+		if node == nil {
+			t.Fatalf("missing %s", tc.node)
+		}
+		v, _ := node.props.get(tc.prop)
+		if data, ok := v.(vData); !ok || !bytes.Equal(data, u32(tc.want)) {
+			t.Fatalf("%s: got %v, want %#x", tc.prop, v, tc.want)
+		}
+	}
+}
+
 func TestFillZeroDeviceTreeProperties(t *testing.T) {
 	var encodeDT func(n *dtNode) []byte
 	encodeDT = func(n *dtNode) []byte {
@@ -1558,6 +1583,7 @@ func TestFillZeroDeviceTreeProperties(t *testing.T) {
 		wantBoard []byte
 		useECID   bool
 	}{
+		{"iPhone17,1", false, "20\n", registryVersion, u32(0x8140), u32(0x0C), true},
 		{"iPhone19,3", false, "20\n", registryVersion, u32(0x8160), u32(0x0C), true},
 		{"iPhone14,7", false, "20\n", registryVersion, u32(0x8110), u32(0x0E), true},
 		{"iPad14,1", false, "pad-11\n", padRegistryVersion, u32(0x8110), u32(0x04), true},
