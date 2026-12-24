@@ -80,6 +80,14 @@ scripts/build-apk.sh
 
 ## Deploying from a computer (`scripts/demo.sh`)
 
+For the iPhone 18 Pro Max image, run `build/android/ikernel --check-phone-cpu` on
+the target ARM64 host. Exit status 0 means the native CSSC and PAuth_LR probe
+passed, 1 indicates an unsupported instruction and 2 means the probe failed to
+run. On a different processor you can still check the image with
+`build/host/fwprep install -extract-only -firmware work/firmware -root work/phone-check -local-ipsw < phone.ipsw`.
+Use a new output directory. This checks the firmware through registry generation
+without running iOS programs. It creates no bootable installation.
+
 ```sh
 scripts/demo.sh             # install APK, stage firmware if needed, and open the app
 scripts/demo.sh stop        # stop iOS and the app

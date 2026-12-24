@@ -85,7 +85,8 @@ preparation step, compiled both as `libfwprep.so` for the Android app and as a h
    lost that distinction, so the loader only looks for those moves in the pure text
    of libSystem components and the Objective-C runtime. Incremental cache patches
    leave existing indexes intact. The iPhone 18 Pro Max image (24C101) gets generic
-   cache preparation only. Patches for the old 24B156 addresses are excluded.
+   cache preparation only. The loader keeps the `arm64e_x1` filenames and reports
+   CPU subtype 12 for that cache. Patches for the old 24B156 addresses are excluded.
 4. **IOKit registry (`fwprep registry`).** Compiles the device tree into
    `System/Library/Caches/idroid/registry.bin`. The app refreshes older registries at boot.
    For local IPSW installs without a retained tree, fwprep updates the battery and motion

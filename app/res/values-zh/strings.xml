@@ -92,6 +92,11 @@
 
     <string name="firmware_title">iOS 固件</string>
     <string name="firmware_body">适用于 %3$s 的 %5$s %1$s（%2$s），来自 Apple 的服务器：只下载 iDroid 用到的部分，共 %4$s。</string>
+    <string name="firmware_phone_experimental">iPhone 18 Pro Max 仍在测试中。请使用受支持的 GPU。此镜像需要新的 ARM 指令，部分手机即使通过设备检查，也可能无法完成安装或启动。</string>
+    <string name="phone_cpu_check">正在检查此镜像需要的 ARM 指令…</string>
+    <string name="phone_cpu_missing">此处理器无法执行 iPhone 18 Pro Max 固件所需的全部 CSSC 和 PAuth_LR 指令。也可以选择 iPhone 14 镜像，同样支持读取 NFC 标签。</string>
+    <string name="phone_use_legacy">改用 iPhone 14（iOS 27.2.1）</string>
+    <string name="phone_use_current">返回 iPhone 18 Pro Max</string>
     <string name="firmware_installed">固件已安装。</string>
     <string name="firmware_metered">当前是计费网络（移动数据？），下载量为 %1$s。</string>
     <string name="firmware_download">下载</string>
@@ -156,13 +161,13 @@
     <string name="folder_stop">停止共享</string>
     <string name="folder_ready">已授权。请在 iOS 的 iDroid 助手中连接安卓目录。</string>
     <string name="folder_failed">无法保留目录读取权限</string>
-    <string name="share_detail">管理 iOS 助手，用于分享安装 IPA、TIPA 和传递剪贴板文字</string>
+    <string name="share_detail">管理 iOS 助手，用于扫描 NFC 标签、分享安装 IPA 和 TIPA、传递剪贴板文字</string>
     <string name="share_detail_pad">管理 iPad 助手，用于分享安装 IPA、TIPA 文件</string>
     <string name="helper_install_pad">在 iPad 中安装 iDroid 助手，以便从分享菜单安装 IPA、TIPA 文件？</string>
     <string name="helper_remove_pad">是否卸载 iDroid 助手及其 iPad 分享扩展？</string>
     <string name="helper_unavailable">此版本未包含 iDroid 助手。</string>
     <string name="helper_install_confirm">在 iOS 中安装 iDroid 助手？助手会替代原有的 iDroid Clip。</string>
-    <string name="helper_remove_confirm">是否卸载 iDroid 助手？卸载后将无法从 iOS 分享安装包或传递剪贴板文字。</string>
+    <string name="helper_remove_confirm">是否卸载 iDroid 助手？卸载后将无法通过助手扫描 NFC 标签、分享安装包或传递剪贴板文字。</string>
     <string name="helper_install">安装</string>
     <string name="helper_update">更新助手</string>
     <string name="helper_remove">卸载</string>

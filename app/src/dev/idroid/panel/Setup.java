@@ -35,7 +35,7 @@ final class Setup {
      * download, the images it holds and the files unpacked from them, at the most at once.
      */
     static long storageNeededWhole(Context c) {
-        return Device.current(c).storageNeeded;
+        return Device.firmware(c).storageNeeded;
     }
 
     /** From an IPSW already on the phone: the same, less the download, which is read in place. */

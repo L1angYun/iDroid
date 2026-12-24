@@ -12,7 +12,8 @@
 
 <p align="center">
   <a href="https://idroid.run/">Website</a> ·
-  <a href="https://github.com/tiann/iDroid/releases/latest">Download APK</a> ·
+  <a href="docs/iphone18pm-nfc-zh.md">iPhone 18 Pro Max 与 NFC 使用说明</a> ·
+  <a href="https://github.com/tiann/iDroid/releases/latest">Upstream APK</a> ·
   <a href="https://youtube.com/shorts/Af5EwiU-crM">Demo Video</a> ·
   <a href="KNOWN-ISSUES.md">Known Issues</a> ·
   <a href="https://github.com/tiann/iDroid/discussions">Discussions</a>
@@ -47,7 +48,7 @@ Apple's other systems are built on the same kernel, so iDroid runs them too: see
 | System | Device | Status | Download | Free storage |
 | --- | --- | --- | --- | --- |
 | **iOS 27.3.1** | iPhone 18 Pro Max | Default in this branch, experimental | 12.86 GB | 55 GB |
-| **iOS 27.2.1** | iPhone 14 | Existing installations | 11 GB | 50 GB |
+| **iOS 27.2.1** | iPhone 14 | Existing installations and optional fallback | 11 GB | 50 GB |
 | **iPadOS 27.2.1** | iPad mini (6th generation) | Supported | 10.5 GB | 50 GB |
 | **macOS 27.2.1** | MacBook Air (M1) | Experimental | 14 GB | 65 GB |
 | **watchOS 27.2** | Apple Watch Series 9 | Experimental | 5 GB | 24 GB |
@@ -57,6 +58,8 @@ Apple's other systems are built on the same kernel, so iDroid runs them too: see
 New iPhone installations use the [24C101 restore image](https://updates.cdn-apple.com/2026FallFCS/0c005b40-e91c-4d78-a2d3-0f4a00b8c40e/iPhone19,2,iPhone19,3,iPhone19,7_27.3.1_24C101_Restore.ipsw)
 and the iPhone19,3 device tree. The full local IPSW is 14.08 GB. Existing iPhone 14
 installations keep their system and data. The two phones share one installation slot.
+The new firmware needs CSSC and PAuth_LR. If the CPU check fails on the firmware
+screen, you can choose the iPhone 14 image instead. Both support the NDEF reader.
 The new build uses generic cache preparation. It has no validated CPU rendering patches
 or Bluetooth transport for 24C101. Use a supported GPU. Booting this image on a phone
 still needs verification.

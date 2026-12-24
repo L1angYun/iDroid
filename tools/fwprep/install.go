@@ -153,7 +153,7 @@ func openLocal(source *os.File, fw firmwareSet, img func(string) string, treePat
 	}
 	return func(name string) (*image, error) {
 		if !archive.isStored(name) {
-			tmp := img(name) + ".local"
+			tmp := filepath.Join(filepath.Dir(treePath), name) + ".local"
 			if err := archive.extractFile(name, tmp); err != nil {
 				return nil, err
 			}
@@ -169,20 +169,34 @@ func openLocal(source *os.File, fw firmwareSet, img func(string) string, treePat
 	}, nil
 }
 
-// install makes a root ikernel boots out of the downloaded members, in `root`, which must
-// not exist yet or be what an interrupted install left (it is started over).
+// install starts over in root, except in extract-only mode, which requires a new
+// directory and stops before running any guest tools or marking the root installed.
 func install(args []string) error {
 	fl := flag.NewFlagSet("install", flag.ExitOnError)
+	fl.Usage = func() {
+		fmt.Fprintln(fl.Output(), `usage: fwprep install -firmware DIR -root ROOT -ikernel PATH [options]
+       fwprep install -firmware DIR -root NEW_DIR -extract-only [options]
+
+A full install replaces ROOT. With -extract-only, NEW_DIR must not exist.
+This mode extracts the firmware, prepares the shared cache, and generates
+the identity and registry. It keeps the inputs, runs no guest programs,
+and creates neither a data disk nor installation markers.
+
+Options:`)
+		fl.PrintDefaults()
+	}
 	firmware := fl.String("firmware", "", "directory of the downloaded members")
 	root := fl.String("root", "", "the root to make")
 	ikernel := fl.String("ikernel", "", "ikernel, which runs the firmware's newfs_apfs for the disk")
+	extractOnly := fl.Bool("extract-only", false, "stop after registry generation (no ikernel required)")
 	local := fl.Bool("local-ipsw", false, "read a seekable IPSW on stdin or a passed descriptor")
 	socket := fl.String("local-ipsw-socket", "", "private Unix socket for IPSW descriptor")
 	keep := fl.Bool("keep", false, "keep the images afterwards")
 	device := fl.String("device", phoneDevice, "the device the firmware is for")
 	fl.Parse(args)
-	if *firmware == "" || *root == "" || *ikernel == "" {
-		usage()
+	if *firmware == "" || *root == "" || (!*extractOnly && *ikernel == "") || fl.NArg() != 0 {
+		fl.Usage()
+		os.Exit(2)
 	}
 	fw, ok := firmwares[*device]
 	if !ok {
@@ -192,6 +206,23 @@ func install(args []string) error {
 	open := func(name string) (*image, error) { return openImage(img(name)) }
 	// Where the registry step reads the device tree, which an OTA is unpacked with.
 	treePath := img(fw.deviceTree)
+	if *extractOnly {
+		if err := os.MkdirAll(filepath.Dir(filepath.Clean(*root)), 0o755); err != nil {
+			return err
+		}
+		if err := os.Mkdir(*root, 0o755); err != nil {
+			return fmt.Errorf("-extract-only requires a new -root directory: %w", err)
+		}
+		// Keep unpacked OTA trees and temporary IPSW members away from the inputs.
+		if *local || fw.ota != "" {
+			scratch, err := os.MkdirTemp(*root, ".fwprep-")
+			if err != nil {
+				return err
+			}
+			defer os.RemoveAll(scratch)
+			treePath = filepath.Join(scratch, fw.deviceTree)
+		}
+	}
 	if *local {
 		treePath += ".local"
 		defer os.Remove(treePath)
@@ -222,8 +253,10 @@ func install(args []string) error {
 			return err
 		}
 	}
-	if err := os.RemoveAll(*root); err != nil {
-		return err
+	if !*extractOnly {
+		if err := os.RemoveAll(*root); err != nil {
+			return err
+		}
 	}
 
 	// CI and the app's fwprep.log both capture stderr. Keep the progress
@@ -359,6 +392,10 @@ func install(args []string) error {
 	}
 	if err := installRegistry(*root, treePath); err != nil {
 		return fmt.Errorf("registry: %w", err)
+	}
+	if *extractOnly {
+		step("done")
+		return nil
 	}
 
 	step("data")

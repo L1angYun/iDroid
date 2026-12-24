@@ -63,6 +63,8 @@ public final class SetupActivity extends Activity {
     private ProgressBar progress;
     private TextView progressText, progressDetail;
     private String firmwareShape;
+    private boolean checkingPhoneCpu;
+    private Integer phoneCpuStatus;
     private boolean shownCleaning, shownStaging;
     /** A device chosen on the welcome step is being made the app's (Kernel.switchTo takes a moment). */
     private boolean switching;
@@ -755,6 +757,42 @@ public final class SetupActivity extends Activity {
         }
     }
 
+    // Run outside the panel process. Reading /proc/cpuinfo alone cannot
+    // distinguish PAuth_LR from the older address-authentication extension.
+    private void checkPhoneCpu() {
+        if (checkingPhoneCpu) return;
+        checkingPhoneCpu = true;
+        String kernel = getApplicationInfo().nativeLibraryDir + "/libikernel.so";
+        new Thread(() -> {
+            int result = -1;
+            Process probe = null;
+            try {
+                probe = new ProcessBuilder(kernel, "--check-phone-cpu").start();
+                if (probe.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) result = probe.exitValue();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (java.io.IOException | RuntimeException ignored) {
+                // An unavailable probe is not proof that this phone is incompatible.
+            } finally {
+                if (probe != null && probe.isAlive()) probe.destroyForcibly();
+            }
+            final int status = result;
+            main.post(() -> {
+                checkingPhoneCpu = false;
+                phoneCpuStatus = status;
+                if (!isDestroyed() && !isFinishing() && step == Step.FIRMWARE) render();
+            });
+        }, "Check iPhone CPU").start();
+    }
+
+    private void switchFirmware(boolean legacy) {
+        if (DownloadService.running() || Kernel.hasFirmware(this) || FirmwareDownload.have(this) > 0) return;
+        Device.chooseLegacyFirmware(this, legacy);
+        FirmwareDownload.status.phase = FirmwareDownload.Phase.IDLE;
+        FirmwareInstall.status.phase = FirmwareInstall.Phase.IDLE;
+        render();
+    }
+
     private void firmware() {
         title.setText(words(getText(R.string.firmware_title)));
         firmwareShape = firmwareShape();
@@ -764,9 +802,28 @@ public final class SetupActivity extends Activity {
         }
         next.setEnabled(false);
         String total = Setup.bytes(FirmwareDownload.total(this));
-        Device device = Device.current(this);
+        Device device = Device.firmware(this);
         text(body, getString(R.string.firmware_body, device.version, device.build, device.name, total, device.system), 16, WHITE);
         offerCleanup();
+        if (!DownloadService.running() && !DownloadService.installing()) {
+            if (device == Device.PHONE) {
+                if (phoneCpuStatus == null) {
+                    text(body, getText(R.string.phone_cpu_check), 15, GREY);
+                    checkPhoneCpu();
+                    return;
+                }
+                if (phoneCpuStatus == 1) {
+                    text(body, getText(R.string.phone_cpu_missing), 15, RED);
+                    if (FirmwareDownload.have(this) == 0)
+                        button(body, getString(R.string.phone_use_legacy), v -> switchFirmware(true));
+                    else button(body, getString(R.string.firmware_cancel), v -> cancelDownload());
+                    return;
+                }
+                text(body, getText(R.string.firmware_phone_experimental), 15, AMBER);
+            } else if (device == Device.LEGACY_PHONE && FirmwareDownload.have(this) == 0) {
+                button(body, getString(R.string.phone_use_current), v -> switchFirmware(false));
+            }
+        }
         if (DownloadService.localRunning()) {
             text(body, getString(R.string.local_install), 15, WHITE);
             progress = ui.progress(body, dp(20));

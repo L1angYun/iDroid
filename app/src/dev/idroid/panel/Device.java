@@ -232,6 +232,19 @@ enum Device {
         return this == PHONE && legacyPhone(c) ? LEGACY_PHONE : this;
     }
 
+    // Only the firmware picker can opt into a legacy download. Both images
+    // use the PHONE slot. This choice must survive a paused download.
+    static Device firmware(Context c) {
+        Device slot = current(c);
+        return slot == PHONE && c.getSharedPreferences("panel", Context.MODE_PRIVATE)
+                .getBoolean("install_iphone14", false) ? LEGACY_PHONE : slot;
+    }
+
+    static void chooseLegacyFirmware(Context c, boolean legacy) {
+        c.getSharedPreferences("panel", Context.MODE_PRIVATE).edit()
+                .putBoolean("install_iphone14", legacy).apply();
+    }
+
     /** Resolve the same physical panel for the settings preview and both guest renderers. */
     static PhoneDisplay phoneDisplay(Context c, int points, int quality) {
         android.hardware.display.DisplayManager dm = c.getSystemService(android.hardware.display.DisplayManager.class);

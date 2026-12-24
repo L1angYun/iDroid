@@ -94,6 +94,11 @@
 
     <string name="firmware_title">iOS firmware</string>
     <string name="firmware_body">%5$s %1$s (%2$s) for %3$s, from Apple\'s servers: %4$s to download, only the parts iDroid uses.</string>
+    <string name="firmware_phone_experimental">iPhone 18 Pro Max support is experimental. Use a supported GPU. This image uses newer ARM instructions, so some phones may fail to install or boot it even if they pass the device check.</string>
+    <string name="phone_cpu_check">Checking the ARM instructions required by this image…</string>
+    <string name="phone_cpu_missing">This processor cannot run the CSSC and PAuth_LR instruction set required by the iPhone 18 Pro Max firmware. The iPhone 14 image supports NFC tag reading too.</string>
+    <string name="phone_use_legacy">Use iPhone 14 (iOS 27.2.1)</string>
+    <string name="phone_use_current">Back to iPhone 18 Pro Max</string>
     <string name="firmware_installed">The firmware is installed.</string>
     <string name="firmware_metered">This is a metered connection (mobile data?). The download is %1$s.</string>
     <string name="firmware_download">Download</string>
@@ -158,13 +163,13 @@
     <string name="folder_stop">Stop sharing</string>
     <string name="folder_ready">Folder approved. Connect in iDroid Assistant in iOS.</string>
     <string name="folder_failed">Cannot retain read access to this folder</string>
-    <string name="share_detail">Manage the iOS app for shared IPA and TIPA files and clipboard transfers</string>
+    <string name="share_detail">Manage the iOS app for NFC tag scans, shared IPA and TIPA files, and clipboard transfers</string>
     <string name="share_detail_pad">Manage the iPad app for installing shared IPA and TIPA files</string>
     <string name="helper_install_pad">Install iDroid Assistant to open shared IPA and TIPA files on iPad?</string>
     <string name="helper_remove_pad">Uninstall iDroid Assistant and its iPad share extension?</string>
     <string name="helper_unavailable">This build does not include iDroid Assistant.</string>
     <string name="helper_install_confirm">Install iDroid Assistant in iOS? It replaces iDroid Clip.</string>
-    <string name="helper_remove_confirm">Uninstall iDroid Assistant? This removes clipboard transfers and the iOS share extension.</string>
+    <string name="helper_remove_confirm">Uninstall iDroid Assistant? This removes its NFC scanner, clipboard transfers and the iOS share extension.</string>
     <string name="helper_install">Install</string>
     <string name="helper_update">Update assistant</string>
     <string name="helper_remove">Uninstall</string>

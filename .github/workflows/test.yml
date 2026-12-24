@@ -411,12 +411,27 @@ jobs:
             --checksum=sha-256=c254759699eac84ace2dff0b27c58da86d9a9a0a1f3d4d31aa417c81084cc07c \
             --console-log-level=warn --summary-interval=0 -o phone.ipsw \
             'https://updates.cdn-apple.com/2026FallFCS/0c005b40-e91c-4d78-a2d3-0f4a00b8c40e/iPhone19,2,iPhone19,3,iPhone19,7_27.3.1_24C101_Restore.ipsw'
-      - name: Install with the default profile and check the resulting root
+      - name: Probe the host for the instructions used by arm64e_x1
+        id: cpu
+        run: |
+          status=0
+          build/android/ikernel --check-phone-cpu || status=$?
+          case "$status" in
+            0) echo 'native=true' >> "$GITHUB_OUTPUT" ;;
+            1) echo 'native=false' >> "$GITHUB_OUTPUT"
+               echo '::notice::This CPU lacks CSSC or PAuth_LR. Verifying extraction only. Data volume creation and boot are untested.' ;;
+            *) exit "$status" ;;
+          esac
+      - name: Extract the default profile and check the cache, identity and indicator assets
+        env:
+          NATIVE: ${{ steps.cpu.outputs.native }}
         run: |
           set -o pipefail
           root="$RUNNER_TEMP/root"
+          options=(-extract-only)
+          if [[ "$NATIVE" == true ]]; then options=(-ikernel "$PWD/build/android/ikernel"); fi
           build/host/fwprep install -local-ipsw -firmware "$RUNNER_TEMP/firmware" \
-            -root "$root" -ikernel "$PWD/build/android/ikernel" < "$RUNNER_TEMP/phone.ipsw" \
+            -root "$root" "${options[@]}" < "$RUNNER_TEMP/phone.ipsw" \
             2>&1 | grep -v '^progress ' | tail -40
           identity="$root/System/Library/Caches/idroid/identity"
           for line in machine=iPhone19,3 board=V64AP target_type=V64 os_version=27.3.1 os_build=24C101 \
@@ -426,7 +441,18 @@ jobs:
           test -s "$root/sbin/launchd"
           cryptex="$root/private/preboot/Cryptexes"
           test -s "$cryptex/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e_x1"
-          test -d "$cryptex/ExclaveOS/System/ExclaveKit"
+          library="$cryptex/ExclaveOS/System/ExclaveKit/System/Library"
+          test -d "$library/PrivateFrameworks/SILManagerAssets.framework"
+          test -d "$library/Frameworks/SILManagerComponent.framework/secureindicatorassets"
+          if [[ "$NATIVE" == false ]]; then
+            test ! -e "$root/.system-volume"
+            test ! -e "$root/private/var/.data-volume"
+            test ! -e "$RUNNER_TEMP/disks/disk0s1"
+          fi
+      - name: Verify the data volume from native newfs_apfs on compatible CPUs
+        if: steps.cpu.outputs.native == 'true'
+        run: |
+          root="$RUNNER_TEMP/root"
           test -e "$root/.system-volume"
           test -e "$root/private/var/.data-volume"
       - name: Locate shared caches after a failed install

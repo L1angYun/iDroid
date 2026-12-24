@@ -2,10 +2,14 @@
 
 // ikernel: runs one iOS program from the firmware root with this process as its kernel.
 //
+//   ikernel --check-phone-cpu
 //   ikernel --root DIR [--direct-lookup] [--log trap,missing,load,vm,path] [-e KEY=VALUE]... /guest/path [args...]
+#include <cerrno>
 #include <cstdint>
 #include <dirent.h>
 #include <signal.h>
+#include <sys/prctl.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <chrono>
@@ -60,9 +64,44 @@ bool g_carplay = false;
 
 namespace {
 
+#ifdef __aarch64__
+// The arm64e_x1 phone needs CSSC and PAuth_LR. Keep both features local to this
+// leaf: Clang signs and authenticates its return using the PC and SP, while the
+// scalar ABS tests CSSC even in optimized builds.
+__attribute__((noinline, target("cssc,pauth,pauth-lr,branch-protection=pac-ret+leaf+pc")))
+int phone_cpu_leaf() {
+  int value = -1;
+  asm volatile("abs %w0, %w0" : "+r"(value));
+  return value;
+}
+#endif
+
+// 0 supported, 1 missing instructions, 2 could not run the test.
+int check_phone_cpu() {
+#ifdef __aarch64__
+  // Older host kernels may omit feature flags. Run the instructions in a
+  // non-dumpable child before setting up the guest or any signal handlers.
+  const pid_t child = fork();
+  if (child < 0) return 2;
+  if (child == 0) {
+    if (prctl(PR_SET_DUMPABLE, 0UL, 0UL, 0UL, 0UL) != 0) _exit(2);
+    _exit(phone_cpu_leaf() == 1 ? 0 : 2);
+  }
+  int status;
+  pid_t result;
+  do result = waitpid(child, &status, 0); while (result < 0 && errno == EINTR);
+  if (result != child) return 2;
+  if (WIFSIGNALED(status) && WTERMSIG(status) == SIGILL) return 1;
+  return WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 0 : 2;
+#else
+  return 1;
+#endif
+}
+
 void usage() {
   fprintf(stderr,
-          "usage: ikernel --root DIR [--direct-lookup] [--log trap,missing,load,vm,path] [-e KEY=VALUE]... "
+          "usage: ikernel --check-phone-cpu\n"
+          "       ikernel --root DIR [--direct-lookup] [--log trap,missing,load,vm,path] [-e KEY=VALUE]... "
           "[--device-model MODEL] [--phone-display WxH@SCALE] [--dynamic-island activities|always] [--panel-port N] [--panel-socket PATH] [--audio-socket PATH] [--panel WxH[@PPI]] [--touch-rotate DEG] [--refresh HZ] [--glass-lead US] [--home-cores] [--adaptive-phase] [--no-frame-pace] [--serial SERIAL] [--sileo] [--tweaks] [--gpu SOCKET | --gpu-record FILE] [--gpu-not PROGRAM]... [--gpu-only PROGRAM]... "
           "[--bluetooth-socket PATH] [--carplay-bluetooth] [--carplay] [--casefold-volume PATH] "
           "[--scratch DIR] [--pacga-trap] [--rcv-spin US] [--battery-socket PATH] [--torch-socket PATH] [--wifi-socket PATH] "
@@ -103,6 +142,7 @@ void host_rejects_syscall(int, siginfo_t* si, void*) {
 }  // namespace
 
 int main(int argc, char** argv) {
+  if (argc == 2 && !strcmp(argv[1], "--check-phone-cpu")) return check_phone_cpu();
   {
     struct sigaction sa{};
     sa.sa_sigaction = host_rejects_syscall;
