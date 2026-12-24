@@ -23,6 +23,7 @@
 //              measurement even without a timeline. Both are optional.
 //              Bit 5 means the host's final draw takes care of the app's
 //              linear RGB matrix. Do not apply it a second time to that layer.
+//              Bit 6 opts into press timestamps for predicting CPU work.
 //              Buffer id 0 (no buffer has it), sequence 0, flags 0: the GPU's layer hides, so
 //              the panel link's pictures under it show, until the next frame. The frame on the
 //              layer stays there and is released as before. (An app before this finds no
@@ -35,6 +36,9 @@
 //              its refresh, where it would else be shown a refresh early in place of the frame
 //              before it. A frame with no time ahead of it is shown as soon as it can be.
 // App to host:
+//   press:     'IDPR', monotonic time low, time high, 0, 0. An optional
+//              CPU workload prediction. Never carries coordinates or waits
+//              for an acknowledgement. The host can discard stale packets.
 //   colour:    'IDC0' through 'IDC2', sequence, row of three float32 values.
 //              The app sends a complete row-major matrix on connection and
 //              on change. A host may ignore it and leave frame bit 5 clear.
@@ -86,6 +90,7 @@ enum {
   kDisplayColorRow0 = 0x30434449,  // 'IDC0'
   kDisplayColorRow1 = 0x31434449,  // 'IDC1'
   kDisplayColorRow2 = 0x32434449,  // 'IDC2'
+  kDisplayPress = 0x52504449,      // 'IDPR'
 };
 
 enum {
@@ -95,6 +100,7 @@ enum {
   kDisplayTimeline = 1u << 3,  // ask for Android deadline feedback with IDPT
   kDisplayMeasure = 1u << 4,   // ask for buffer readiness even without a timeline
   kDisplayPanelColor = 1u << 5,   // colour handled in the final GPU draw
+  kDisplayWantsPress = 1u << 6,   // accepts optional foreground press timestamps
   kDisplayReleaseFence = 1u << 0,
   kDisplayShowingHidden = 1u << 0,    // of 'IDSH''s last word, as the two after it
   kDisplayTellsGlassTimes = 1u << 1,
@@ -117,6 +123,22 @@ struct DisplayPacket {
   uint32_t magic;
   uint32_t a, b, c, d;  // as the message's kind says, in its order
 };
+
+static inline struct DisplayPacket display_press_packet(uint64_t ns) {
+  struct DisplayPacket packet = {kDisplayPress, (uint32_t)ns, (uint32_t)(ns >> 32), 0, 0};
+  return packet;
+}
+
+static inline int display_press_recent(uint64_t ns, uint64_t now) {
+  return ns && ns <= now && now - ns <= kDisplayFlowRecencyNs;
+}
+
+static inline uint64_t display_press_time(struct DisplayPacket packet, uint64_t now) {
+  const uint64_t ns = ((uint64_t)packet.b << 32) | packet.a;
+  if (packet.magic != kDisplayPress || packet.c || packet.d || !display_press_recent(ns, now))
+    return 0;
+  return ns;
+}
 
 static inline struct DisplayPacket display_color_packet(uint32_t sequence, unsigned row, const float matrix[9]) {
   struct DisplayPacket packet = {0, sequence, 0, 0, 0};

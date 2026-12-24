@@ -239,6 +239,7 @@ bool g_trace_draws = false;  // --trace-draws: --trace, with each render pass's 
 bool g_trace_pipelines = false;  // Correlate device-loss records even when a command buffer never completes.
 bool g_batch = true;  // --no-batch: the bundle's messages one a call, as before SubmitBatch
 bool g_frame_hint = true;  // --no-frame-hint: no performance hint session (frame_hint.hpp)
+bool g_press_hint = false;  // --press-hint: predict the guest's CPU work on an idle press
 bool g_guest_work_hint = true;  // account for app work before the host's display copy
 bool g_panel_color = false;  // --panel-color: apply the app's matrix in the window's draw
 
@@ -408,6 +409,7 @@ class Host {
  public:
   // The listener handles the scan so reading /proc never holds up a present.
   int placement_fd() const { return placement_fd_; }
+  void idle_press() { frame_hint_.on_idle_press(); }
   void refresh_placement() {
     uint64_t requests;
     if (read(placement_fd_, &requests, sizeof requests) == sizeof requests) apply_placement();
@@ -4424,6 +4426,8 @@ int main(int argc, char** argv) {
       g_guest_work_hint = false;
     } else if (!strcmp(argv[arg], "--panel-color")) {
       g_panel_color = true;
+    } else if (!strcmp(argv[arg], "--press-hint")) {
+      g_press_hint = true;
     } else {
       break;
     }
@@ -4432,7 +4436,7 @@ int main(int argc, char** argv) {
     fprintf(stderr,
             "usage: gpu-host [-v] [--trace|--trace-draws] [--display RELAY [--mode WxH]] [--surface-ram MiB] [--no-batch]\n"
             "                [--trace-frames] [--trace-pipelines] [--no-frame-hint] [--no-guest-work-hint]\n"
-            "                [--driver DIR] [--adapt] [--panel-color] [--present-wait-ms MS] SOCKET\n"
+            "                [--driver DIR] [--adapt] [--panel-color] [--press-hint] [--present-wait-ms MS] SOCKET\n"
             "  SOCKET           \"@name\" is a socket in the abstract namespace\n"
             "  --surface-ram N  the IOSurfaces' memory, which the GPU uses in place: N MiB (1024; 0: none,\n"
             "                   every surface is copied)\n"
@@ -4449,6 +4453,7 @@ int main(int argc, char** argv) {
             "                   time from its swap to the window's picture is reported to (frame_hint.hpp)\n"
             "  --no-guest-work-hint  use the host's work duration for both frame hint sessions\n"
             "  --panel-color    apply the app's linear RGB matrix in the display pass when supported\n"
+            "  --press-hint     notify the guest CPU session on a press after idle\n"
             "  --driver DIR     Vulkan through the driver in DIR (libvulkan_freedreno.so) in place of the\n"
             "                   device's own, by libidroid_vulkan.so beside this program\n"
             "  --adapt          show Vulkan 1.1 and 1.2 drivers to the runtime as 1.3\n"
@@ -4504,7 +4509,7 @@ int main(int argc, char** argv) {
   static Host host;
   static DisplayOut display(say);
   host.set_present_drawn_ms(present_wait_ms);
-  if (relay && !display.start(mode_width, mode_height, relay)) relay = nullptr;
+  if (relay && !display.start(mode_width, mode_height, relay, g_frame_hint && g_press_hint)) relay = nullptr;
   if (!host.start(relay ? &display : nullptr, surface_ram_mib << 20)) return 1;
   started.store(true);
   std::thread([dump_set] {
@@ -4516,13 +4521,15 @@ int main(int argc, char** argv) {
   }).detach();
   say("listening on %s", path);
   // A missing eventfd leaves the original startup and QueueCreate scans in place.
-  pollfd wake[] = {{listener, POLLIN, 0}, {host.placement_fd(), POLLIN, 0}};
+  pollfd wake[] = {{listener, POLLIN, 0}, {host.placement_fd(), POLLIN, 0}, {display.press_fd(), POLLIN, 0}};
   for (;;) {
-    if (poll(wake, 2, -1) < 0) {
+    if (poll(wake, 3, -1) < 0) {
       if (errno == EINTR) continue;
       say("poll: %s", strerror(errno));
       return 1;
     }
+    if ((wake[2].revents & POLLIN) && display.take_press()) host.idle_press();
+    if (wake[2].revents & (POLLERR | POLLHUP | POLLNVAL)) wake[2].fd = -1;
     if (wake[1].revents & POLLIN) host.refresh_placement();
     if (wake[1].revents & (POLLERR | POLLHUP | POLLNVAL)) wake[1].fd = -1;
     if (!wake[0].revents) continue;

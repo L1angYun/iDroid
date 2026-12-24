@@ -45,7 +45,9 @@ struct Fake {
     bool cpu;
     bool gpu;
     std::string name;
+    void* session;
   };
+  int notify_result = 0;
   std::vector<WorkloadIncrease> workload_increases;
   std::vector<size_t> asked;                        // each session's threads, as asked for
   std::vector<std::vector<int32_t>> made;           // each create attempt
@@ -110,7 +112,9 @@ void* seam_create(void*, const int32_t* tids, size_t size, int64_t target) {
     }
     return nullptr;
   }
-  return size > g->refuse_above ? nullptr : static_cast<void*>(g);
+  if (size > g->refuse_above) return nullptr;
+  if (size && g->guests.count(tids[0])) return &g->guests;
+  return g;
 }
 int seam_update_target(void*, int64_t target) { g->targets.push_back(target); return 0; }
 int seam_report(void*, int64_t actual) { g->reports.push_back(actual); return 0; }
@@ -129,9 +133,9 @@ int seam_set_threads(void*, const pid_t* tids, size_t size) {
   return size > g->refuse_above ? -1 : 0;
 }
 int seam_max_threads(void*) { return g->cap; }
-int seam_notify_workload_increase(void*, bool cpu, bool gpu, const char* name) {
-  g->workload_increases.push_back({cpu, gpu, name ? name : ""});
-  return 0;
+int seam_notify_workload_increase(void* session, bool cpu, bool gpu, const char* name) {
+  g->workload_increases.push_back({cpu, gpu, name ? name : "", session});
+  return g->notify_result;
 }
 int64_t seam_preferred_rate(void*) { return g->rate; }
 
@@ -556,6 +560,112 @@ void test_periodic_idle_updates() {
   check(frame(4000, true) && frame(4000, true) && frame(1000, true) && frame(500, true) &&
             frame(500, false) && frame(500, true, true, 2, 16),
         "long pauses, changed cadence and changed refresh each keep the first wake hint");
+}
+
+void test_idle_press() {
+  constexpr int64_t ms = 1000000;
+  Fake fake;
+  g = &fake;
+  fake.threads = {101};
+  fake.guests = {{500, "SpringBoard"}};
+  FrameHint hint(seam_say, test_seams(), &fake);
+  auto frame = [&](int gap, bool drawn = true) {
+    fake.now += gap * ms;
+    hint.report(2 * ms, 8 * ms, drawn);
+  };
+  auto& increases = fake.workload_increases;
+  hint.add_guest(500);
+  hint.on_idle_press();
+  check(!fake.scans && !fake.creates, "a press never scans or creates a session");
+  frame(0, false);
+  fake.now += 300 * ms;
+  hint.on_idle_press();
+  check(increases.empty(), "a timeout alone cannot arm an idle press");
+  frame(0);
+  increases.clear();
+  fake.now += 250 * ms;
+  hint.on_idle_press();
+  check(increases.empty(), "an active session or a gap of exactly 250 ms needs no early hint");
+  fake.now += 2000 * ms;
+  const int reads = fake.guest_reads;
+  hint.on_idle_press();
+  hint.on_idle_press();
+  check(increases.size() == 1 && increases[0].session == &fake.guests &&
+            increases[0].cpu && !increases[0].gpu && fake.scans == 1 &&
+            fake.creates == 2 && fake.guest_reads == reads && fake.reports.size() == 4,
+        "repeated presses during idle hint only the guest CPU once, without scanning or reporting");
+  frame(8);
+  check(increases.size() == 2 && increases.back().session == &fake && increases.back().cpu &&
+            increases.back().gpu && fake.reports.size() == 6 && fake.reports[4] == 12 * ms &&
+            fake.reports[5] == 12 * ms,
+        "a successful early hint keeps both boosted reports and the host CPU/GPU notification");
+  increases.clear();
+  frame(100);
+  frame(100);
+  hint.on_idle_press();
+  check(increases.empty(), "a short sparse run does not arm a press");
+  frame(100);
+  hint.on_idle_press();
+  frame(100);  // an incidental idle update before the animation starts
+  hint.on_idle_press();
+  frame(8);
+  check(increases.size() == 2 && !increases[0].gpu && increases[1].session == &fake &&
+            logged("idle press") == 1,
+        "a confirmed sparse run arms a new press but logs success only once");
+  increases.clear();
+  fake.now += 300 * ms;
+  hint.on_idle_press();
+  fake.now += 300 * ms;
+  hint.on_idle_press();
+  frame(1);
+  check(increases.size() == 3 && increases.back().session == &fake.guests && increases.back().gpu,
+        "an expired press never repeats in one idle gap or suppresses a late resume");
+  increases.clear();
+  fake.now += 300 * ms;
+  fake.notify_result = -1;
+  hint.on_idle_press();
+  hint.on_idle_press();
+  fake.notify_result = 0;
+  frame(8);
+  check(increases.size() == 3 && increases.back().session == &fake.guests && increases.back().gpu,
+        "a refused press leaves the normal resume notification intact");
+}
+
+void test_idle_press_sessions() {
+  constexpr int64_t ms = 1000000;
+  Fake fake;
+  g = &fake;
+  fake.threads = {101};
+  fake.guests = {{500, "SpringBoard"}, {501, "App"}};
+  auto seams = test_seams();
+  seams.set_threads = nullptr;
+  FrameHint hint(seam_say, seams, &fake);
+  hint.report(ms, 8 * ms);
+  fake.now += 300 * ms;
+  hint.on_idle_press();
+  check(fake.workload_increases.empty() && fake.creates == 1,
+        "a host-only session receives no press notifications");
+  hint.add_guest(500);
+  hint.report(ms, 8 * ms);
+  fake.workload_increases.clear();
+  fake.now += 500 * ms;  // a different gap from the previous wake, not a matching idle tick
+  hint.on_idle_press();
+  hint.add_guest(501);
+  fake.now += 8 * ms;
+  hint.report(ms, 8 * ms);
+  check(fake.closes == 1 && fake.workload_increases.size() == 3 && fake.workload_increases.back().gpu,
+        "a replacement guest session gets its own resume hint even when its address is reused");
+
+  seams.notify_workload_increase = nullptr;
+  FrameHint legacy(seam_say, seams, &fake);
+  fake.workload_increases.clear();
+  legacy.add_guest(500);
+  legacy.report(ms, 8 * ms);
+  fake.now += 300 * ms;
+  legacy.on_idle_press();
+  legacy.report(ms, 8 * ms);
+  check(fake.workload_increases.empty() && fake.reports.back() == 12 * ms,
+        "without a notification API a press leaves duration fallback intact");
 }
 
 void test_workload_increase_on_idle_resume() {
@@ -2350,6 +2460,8 @@ int main() {
   test_recreate_without_set_threads();
   test_frame_threads_prioritized();
   test_workload_increase_on_idle_resume();
+  test_idle_press();
+  test_idle_press_sessions();
   test_sparse_resume();
   test_periodic_idle_updates();
   test_vgpu_threads_above_host_and_workers();

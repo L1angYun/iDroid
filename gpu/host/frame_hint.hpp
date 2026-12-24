@@ -288,6 +288,24 @@ class FrameHint {
     pending_.swap(threads);
   }
 
+  // SpringBoard starts the transition before the first swap. Give just the existing
+  // guest session a CPU hint on the first press after idle. The display receiver must
+  // never wait for a scan or start a session, even when reporting is busy.
+  void on_idle_press() {
+    std::unique_lock<std::mutex> hold(lock_, std::try_to_lock);
+    if (!hold || unsupported_ || !guest_session_ || !seams_.notify_workload_increase ||
+        !last_drawn_ || press_attempted_) return;
+    const int64_t now = seams_.now();
+    if (now - last_report_at_ <= kIdleGapNs && !sparse_idle()) return;
+    press_attempted_ = true;
+    if (seams_.notify_workload_increase(guest_session_, true, false, "idroid-press") != 0) return;
+    press_at_ = now;
+    if (!said_press_) {
+      said_press_ = true;
+      say_("the frame hint: idle press notified the guest CPU session");
+    }
+  }
+
   // A present against a refresh of `period_ns`: `actual_ns` after the compositor's swap for a
   // frame the window drew (`drawn`), or the elapsed time until the present wait timed out. Both
   // durations reach the hint service; only confirmed draws are logged as swap-to-picture times.
@@ -364,17 +382,24 @@ class FrameHint {
     tick_gap_ = tick ? gap : 0;
     tick_period_ = tick ? period_ns : 0;
     const bool after_idle = gap > kIdleGapNs && !repeated;
-    const bool resume = after_idle ||
-        (active && sparse_since_ >= 0 && last_report_at_ - sparse_since_ > kIdleGapNs);
+    const bool resume = after_idle || (active && sparse_idle());
     if (gap <= 0 || active || after_idle || busy_frame(gap, actual_ns))
       sparse_since_ = -1;
     else if (sparse_since_ < 0)
       sparse_since_ = last_report_at_;
     if (resume) reported_ns = std::max(actual_ns, effective_target * 2);
+    // Keep a press across incidental sparse updates, but never let a stale press
+    // suppress a later wake. A failed notification also leaves both wakes intact.
+    const bool guest_notified = press_at_ >= 0 && now - press_at_ <= kIdleGapNs;
+    if (sparse_since_ < 0) {
+      press_attempted_ = false;
+      press_at_ = -1;
+    }
     last_report_at_ = now;
-    auto send = [&](void* session, int64_t duration) {
+    last_drawn_ = drawn;
+    auto send = [&](void* session, int64_t duration, bool notify) {
       if (!session) return 0;
-      if (resume && seams_.notify_workload_increase)
+      if (notify && seams_.notify_workload_increase)
         seams_.notify_workload_increase(session, true, true, "idroid-resume");
       return seams_.report(session, duration);
     };
@@ -388,8 +413,8 @@ class FrameHint {
         if (cpu > reported_ns) ++guest_bounds_;
       }
     }
-    send(session_, reported_ns);
-    if (send(guest_session_, guest_ns) && seams_.guest_runtime) ++guest_errors_;
+    send(session_, reported_ns, resume);
+    if (send(guest_session_, guest_ns, resume && !guest_notified) && seams_.guest_runtime) ++guest_errors_;
     note(now, actual_ns, drawn);
   }
 
@@ -447,6 +472,10 @@ class FrameHint {
   // that keeps an already-held active thread from dropping out on boundary jitter.
   static constexpr uint64_t kPromoteTickDelta = 2;
   static constexpr uint64_t kRetainTickDelta = 1;
+
+  bool sparse_idle() const {
+    return sparse_since_ >= 0 && last_report_at_ - sparse_since_ > kIdleGapNs;
+  }
 
   static bool matches_worker(const char* comm, const char* prefix, size_t length) {
     return strncmp(comm, prefix, length) == 0 &&
@@ -981,6 +1010,7 @@ class FrameHint {
       if (!session) return false;
       if (guest_session_) seams_.close(guest_session_);
       guest_session_ = session;
+      press_at_ = -1;  // a successful press belonged to the previous session
       guest_target_ns_ = guest_target_ns_ ? guest_target_ns_ : target_ns_;
     }
     guest_tids_ = std::move(take);
@@ -1118,6 +1148,9 @@ class FrameHint {
   int64_t pending_at_ = -1;
   int64_t threads_at_ = -1;     // when they were last read
   int64_t last_report_at_ = -1;
+  bool last_drawn_ = false;
+  bool press_attempted_ = false, said_press_ = false;
+  int64_t press_at_ = -1;
   int64_t sparse_since_ = -1;
   int64_t tick_gap_ = 0, tick_period_ = 0;
   int64_t initial_target_ns_ = 0;

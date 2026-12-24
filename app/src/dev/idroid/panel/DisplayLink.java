@@ -145,10 +145,13 @@ final class DisplayLink {
     static synchronized void press(PanelView view, int guestHz) {
         if (view != owner || Build.VERSION.SDK_INT < 31) return;
         Display d = view.getDisplay();
-        onPress(ScrollPacing.retouchPeriodNanos(guestHz, d == null ? 0 : d.getRefreshRate()));
+        // A panel at rest may still read 60 Hz here. Keep the pacing check
+        // separate from the guest's request for a high-refresh interaction.
+        onPress(ScrollPacing.retouchPeriodNanos(guestHz, d == null ? 0 : d.getRefreshRate()),
+                guestHz == 120 && Build.VERSION.SDK_INT >= 36);
     }
 
-    private static native void onPress(long periodNanos);
+    private static native void onPress(long periodNanos, boolean predict);
 
     /** Renewed as the finger moves. Only wait for a commit when the two clocks match. */
     static synchronized void drag(PanelView view, int guestHz) {

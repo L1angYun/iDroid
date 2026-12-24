@@ -25,6 +25,7 @@
 #include <poll.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/eventfd.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -54,12 +55,13 @@ class DisplayOut {
   // `say` writes a line of the host's log.
   explicit DisplayOut(void (*say)(const char* fmt, ...)) : say_(say) {}
 
-  bool start(uint32_t width, uint32_t height, const std::string& relay) {
+  bool start(uint32_t width, uint32_t height, const std::string& relay, bool press_hint = false) {
     width_ = width, height_ = height, relay_ = relay;
     const char* drv = getenv("IDROID_VULKAN_DRIVER_NAME");
     panvk_ = drv && strcmp(drv, "libvulkan_panfrost.so") == 0;
     reader_ = make_reader(&window_);
     if (!reader_) return false;
+    if (press_hint) press_fd_ = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
     const pid_t parent = display_socket::direct_parent(getenv("IDROID_DISPLAY_DIRECT"), relay.c_str());
     std::thread([this, parent] { link_loop(parent); }).detach();
     return true;
@@ -72,6 +74,17 @@ class DisplayOut {
 
   // Whether the app shows what is presented now.
   bool showing() const { return gate_.showing(); }
+
+  // Power HAL calls belong on the listener, never in the image release path.
+  // The link thread only wakes the listener. Coalesce bursts and discard
+  // notifications delayed by other work on either end of the socket.
+  int press_fd() const { return press_fd_; }
+  bool take_press() {
+    eventfd_t count;
+    if (eventfd_read(press_fd_, &count)) return false;
+    const uint64_t ns = pressed_.exchange(0, std::memory_order_relaxed);
+    return showing() && display_press_recent(ns, mono_ns());
+  }
 
   // Enabled once, before the host starts accepting presents. The app
   // continues using its layer transform until we take a complete matrix.
@@ -419,7 +432,8 @@ class DisplayOut {
                              (release_fences_ ? kDisplayReleaseFences : 0u) | (awaited ? kDisplayGlassTime : 0u) |
                              (awaited && sure && (feedback_ & idroid::gpulink::kTimeline) ? kDisplayTimeline : 0u) |
                              (awaited && sure && (feedback_ & idroid::gpulink::kTransit) ? kDisplayMeasure : 0u) |
-                             (color_rows_.active() ? kDisplayPanelColor : 0u)};
+                             (color_rows_.active() ? kDisplayPanelColor : 0u) |
+                             (press_fd_ >= 0 ? kDisplayWantsPress : 0u)};
       iovec iov = {&p, sizeof p};
       msghdr msg = {};
       msg.msg_iov = &iov;
@@ -580,6 +594,11 @@ class DisplayOut {
             image_released_.notify_one();
             ++released_;
           }
+        } else if (p.magic == kDisplayPress && press_fd_ >= 0 && showing_ && !hidden_) {
+          if (const uint64_t ns = display_press_time(p, mono_ns())) {
+            pressed_.store(ns, std::memory_order_relaxed);
+            eventfd_write(press_fd_, 1);
+          }
         } else if (p.magic == kDisplaySlack) {
           budget_seq_ = p.a;
           ready_age_ = p.d;
@@ -638,6 +657,7 @@ class DisplayOut {
         hidden_by_app_ = false;
         release_fences_ = false;
         display_period_ns_.store(0, std::memory_order_relaxed);
+        pressed_.store(0, std::memory_order_relaxed);
         pace_.set_period(0);
         budget_ = ready_age_ = 0;
         tells_glass_times_ = false;
@@ -670,6 +690,8 @@ class DisplayOut {
   DisplayGate gate_;
   DisplayPace pace_;
   std::atomic<int64_t> display_period_ns_{0};  // live physical panel period from kDisplayRefresh (0: unset)
+  int press_fd_ = -1;  // process lifetime, fixed before link_loop starts
+  std::atomic<uint64_t> pressed_{0};
   bool panel_color_enabled_ = false;
 
   std::mutex lock_;  // all below

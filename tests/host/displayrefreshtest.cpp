@@ -26,6 +26,19 @@ void check(bool ok, const char* what) {
   if (!ok) ++failures;
 }
 
+void test_press() {
+  constexpr uint64_t now = (1ull << 43) + 7;
+  DisplayPacket p = display_press_packet(now);
+  check(p.magic == kDisplayPress && display_press_time(p, now + 1000) == now,
+        "a press carries the full monotonic time and no input data");
+  check(!display_press_time(p, now - 1) && !display_press_time(p, now + 50000001),
+        "future or delayed press cannot predict work");
+  p.c = 1;
+  check(!display_press_time(p, now), "invalid press packet is ignored");
+  check(!display_press_time(display_make_refresh_packet(8333333), now),
+        "a refresh never causes a press hint");
+}
+
 void test_color_rows() {
   const float a[] = {0.96f, 0.03f, 0.01f, -0.01f, 0.94f, 0, 0, -0.02f, 0.86f};
   const float b[] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
@@ -585,6 +598,7 @@ void test_display_pace() {
 }  // namespace
 
 int main() {
+  test_press();
   test_color_rows();
   test_refresh_rate_conversion();
   test_refresh_rate_selection();

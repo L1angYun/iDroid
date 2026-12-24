@@ -261,6 +261,7 @@ static struct DisplayRefreshState g_display_state;  // active display refresh se
 static int64_t g_display_sent_ns;                   // last kDisplayRefresh period sent on g_client (g_client_lock)
 static int64_t g_frame_times[kDisplayFlowFrames];   // recent frame arrival timestamps (g_client_lock)
 static int g_frame_idx;                             // next slot in g_frame_times (g_client_lock)
+static int g_wants_press;                           // optional CPU hint, negotiated per connection
 
 static int frames_flowing_locked(int64_t now_ns) {  // g_client_lock held
   const int64_t newest = g_frame_times[(g_frame_idx + kDisplayFlowFrames - 1) % kDisplayFlowFrames];
@@ -1273,6 +1274,7 @@ static void serve(int fd) {
       // Record active frame flow and retry any EAGAIN-deferred kDisplayRefresh once the socket drains.
       pthread_mutex_lock(&g_client_lock);
       if (had_frame) {
+        g_wants_press = (p.d & kDisplayWantsPress) != 0;
         g_frame_times[g_frame_idx] = t0;
         g_frame_idx = (g_frame_idx + 1) % kDisplayFlowFrames;
       }
@@ -1294,6 +1296,7 @@ static void serve(int fd) {
   pthread_mutex_lock(&g_lock);
   pthread_mutex_lock(&g_client_lock);
   g_client = -1;
+  g_wants_press = 0;
   g_panel_row = 3;
   ++g_generation;
   g_display_sent_ns = 0;
@@ -1560,10 +1563,19 @@ JNIEXPORT void JNICALL Java_dev_idroid_panel_DisplayLink_setSurface(JNIEnv* env,
   pthread_mutex_unlock(&g_lock);
 }
 
-JNIEXPORT void JNICALL Java_dev_idroid_panel_DisplayLink_onPress(JNIEnv* env, jclass cls, jlong period_ns) {
+JNIEXPORT void JNICALL Java_dev_idroid_panel_DisplayLink_onPress(JNIEnv* env, jclass cls, jlong period_ns,
+                                                                 jboolean predict) {
   (void)env;
   (void)cls;
   if (g_on_commit) press(period_ns);
+  // This is the UI thread. Never wait for a release, a peer or the Power HAL.
+  if (predict && pthread_mutex_trylock(&g_client_lock) == 0) {
+    if (g_wants_press && g_client >= 0) {
+      struct DisplayPacket p = display_press_packet(mono_ns());
+      (void)send(g_client, &p, sizeof p, MSG_NOSIGNAL | MSG_DONTWAIT);
+    }
+    pthread_mutex_unlock(&g_client_lock);
+  }
 }
 
 JNIEXPORT void JNICALL Java_dev_idroid_panel_DisplayLink_setPacing(JNIEnv* env, jclass cls, jlong period_ns,
