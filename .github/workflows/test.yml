@@ -418,6 +418,15 @@ jobs:
           test -s "$root/sbin/launchd"
           test -e "$root/.system-volume"
           test -e "$root/private/var/.data-volume"
+      - name: Locate shared caches after a failed install
+        if: failure()
+        run: |
+          root="$RUNNER_TEMP/root"
+          if [[ -d "$root" ]]; then
+            find "$root" \( -name '*dyld_shared_cache*' -o -name com.apple.dyld -o -size +200M \) \
+              -printf '%y %s %P %l\n' | sort -k3 | head -80
+            df -h "$root"
+          fi
 
   build-host:
     needs: plan
