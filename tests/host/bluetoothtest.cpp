@@ -212,10 +212,10 @@ int main() {
     assert(event(rx) == Bytes({4,15,4,status,1,1,4}));
   };
   int accessory = -1;
-  auto accept_inquiry = [&] {
+  auto accept_inquiry = [&](char notice = 'I') {
     assert(ready(server));
     int fd = accept(server, nullptr, nullptr);
-    assert(fd >= 0 && ready(fd) && read(fd, &byte, 1) == 1 && byte == 'I');
+    assert(fd >= 0 && ready(fd) && read(fd, &byte, 1) == 1 && byte == notice);
     if (wireless_iap && accessory < 0) {
       assert(ready(server));
       accessory = accept(server, nullptr, nullptr);
@@ -313,7 +313,7 @@ int main() {
   ended(br);
   assert(ready(offer) && read(offer, &byte, 1) == 1 && byte == 'D');
   inquiry(4, 1);
-  br = accept_inquiry();
+  br = accept_inquiry('R');  // same page, prior inquiry completed normally
   assert(!ready(server, 25));
   send_bytes(br, audio);
   assert(event(rx) == expected);
@@ -323,7 +323,7 @@ int main() {
   // With a saved peer, Settings cancels Inquiry on exit but can leave
   // page scan enabled. Re-entering must start with a fresh offer.
   inquiry(4);
-  br = accept_inquiry();
+  br = accept_inquiry('R');
   command(0x0402);
   ended(br);
   ended(offer);
@@ -333,7 +333,20 @@ int main() {
   command(0x0402);  // exit before the first search has completed
   ended(br);
   ended(offer);
+  inquiry(4, 1);
+  offer = accept_offer();
+  br = accept_inquiry();
+  send_bytes(br, audio);
+  assert(event(rx) == expected);
+  assert(event(rx) == Bytes({4,1,1,0}));
+  ended(br);
+  assert(ready(offer) && read(offer, &byte, 1) == 1 && byte == 'D');
+  inquiry(4);
+  br = accept_inquiry('R');
   command(0x0c1a, {0});
+  ended(br);  // clearing page scan stops an automatic repeat immediately
+  ended(offer);
+  command(0x0402);
   // A visibility offer can report only one newly bonded peer. No link key
   // or sighting crosses this socket. Even a guest confirmation must be
   // followed by a fresh positive reply from the Android side.

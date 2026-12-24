@@ -101,6 +101,28 @@ final class BluetoothDiscovery {
         return consume(request) && tryStart(request.time, () -> true);
     }
 
+    // Settings issues several short Classic inquiries per visit. A repeat
+    // never renews the deadline, authorizes pairing or spends an LE tap.
+    // The process-wide start limit still applies to every radio request.
+    static final class InquiryWindow {
+        private long first;
+        private int remaining;
+
+        void clear() { remaining = 0; }
+
+        boolean accept(long now, boolean repeat, boolean tapped) {
+            if (tapped) {
+                first = now;
+                remaining = 2;
+                return true;
+            }
+            if (!repeat || now < first || now - first >= 25_000) clear();
+            if (remaining == 0) return false;
+            --remaining;
+            return true;
+        }
+    }
+
     // A positive discoverability result can cover at most one new peer.
     // Android may finish numeric comparison after discoverability expires.
     static final class BondWindow<T> {

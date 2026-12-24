@@ -141,7 +141,7 @@ public class InquiryReplay {
         Os.acl = car && profile == 0;
         BluetoothPairing pairing = new BluetoothPairing();
         if (car) pairing.candidate = new BluetoothCarPlay.Candidate();
-        BluetoothInquiry.scan(new Context(), new StructPollfd[]{new StructPollfd()}, new BluetoothDiscovery(), pairing, 0);
+        BluetoothInquiry.scan(new Context(), new StructPollfd[]{new StructPollfd()}, new BluetoothDiscovery(), pairing, 0, false);
         check(Context.listener == null);
         check(BluetoothAdapter.started == (profile == 0 ? 350 : -1));
         if (car) {
@@ -167,6 +167,18 @@ public class InquiryReplay {
         scan(0, false, false);
         BluetoothDevice.control = false;
         scan(BluetoothProfile.A2DP, false, false);
+        // A same-page retry cannot report a routed headset or an iAP accessory.
+        BluetoothPairing pairing = new BluetoothPairing();
+        pairing.candidate = new BluetoothCarPlay.Candidate();
+        for (int profile : new int[]{BluetoothProfile.A2DP, 0}) {
+            SystemClock.now = 350;
+            BluetoothAdapter.connected = profile;
+            BluetoothAdapter.started = BluetoothAdapter.cancelled = Os.written = -1;
+            BluetoothInquiry.scan(new Context(), new StructPollfd[]{new StructPollfd()},
+                    new BluetoothDiscovery(), pairing, 0, true);
+            check(!pairing.candidate.sent && Os.written == -1 && Context.listener == null);
+            check(BluetoothAdapter.started == (profile == 0 ? 350 : -1));
+        }
         android.os.Build.VERSION.SDK_INT = 36;
         scan(0, true, false);
         scan(BluetoothProfile.HEADSET, true, false);

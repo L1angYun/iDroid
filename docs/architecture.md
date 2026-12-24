@@ -471,7 +471,13 @@ flag, signed RSSI and up to 62 bytes of legacy advertising and scan response
 data. Android 12–14 lacks a public address-type API, so these releases use
 the public-address encoding.
 
-An `I` requests Classic discovery. Reports carry the address, Class of Device,
+An `I` requests Classic discovery. While page scan stays enabled, the next
+inquiry after a completed search with a live panel uses `R`. The same
+foreground visit can accept two such radio-only requests within 25 seconds
+of the initial request. Each still needs an Android start slot (three in
+30 seconds). A repeat never initiates a visibility prompt, a new accessory
+listener or an audio route. Page exit, power changes and focus loss end
+the visit. Reports carry the address, Class of Device,
 signed RSSI and UTF-8 name. During a radio search only named devices seen in this search are
 reported, once each. On API 36.1 and later the panel checks the discovery
 transport. Older releases only report the device type, so dual-mode devices
@@ -491,7 +497,7 @@ a local RSSI placeholder of zero. It waits one inquiry interval so Settings
 can subscribe on its first visit. Closing the socket cancels the wait.
 To test radio discovery, put an accessory in discoverable mode before
 opening **Settings → Bluetooth** with Android idle. Look for its name under
-Devices. Leave and reopen the page for another scan.
+Devices. After the bounded retries, reopen the page for another scan.
 
 On 24B156, opening **Settings → Bluetooth** enables page scan and starts
 Inquiry in either order. When both are active the controller sends a

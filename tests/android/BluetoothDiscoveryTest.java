@@ -87,6 +87,22 @@ public final class BluetoothDiscoveryTest {
         check(!classic.tryStart(30004, () -> { throw new AssertionError("radio started despite limit"); }));
         check(classic.tryStart(30005, () -> true));  // expiry measured from start time
 
+        BluetoothDiscovery.InquiryWindow visit = new BluetoothDiscovery.InquiryWindow();
+        check(!visit.accept(0, true, false));         // boot cannot start a visit
+        check(visit.accept(100, false, true));
+        check(visit.accept(5500, true, false));
+        check(visit.accept(12000, true, false));
+        check(!visit.accept(18000, true, false));     // at most two repeats
+        check(visit.accept(20000, true, true));       // another genuine tap
+        check(visit.accept(40000, true, false));
+        check(!visit.accept(45000, true, false));     // absolute deadline
+        check(visit.accept(50000, false, true));
+        check(!visit.accept(56000, false, false));    // new page without a tap
+        check(!visit.accept(62000, true, false));
+        check(visit.accept(70000, false, true));
+        visit.clear();
+        check(!visit.accept(76000, true, false));     // power, focus or permission lost
+
         // A computer began pairing 42 s into a 45 s window. Both users
         // accepted 9 s later, after Android had stopped being discoverable.
         BluetoothDiscovery.BondWindow<String> window = new BluetoothDiscovery.BondWindow<>(45, 0);

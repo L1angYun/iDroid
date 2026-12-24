@@ -41,6 +41,7 @@ final class BluetoothLink {
     private static final BluetoothDiscovery discovery = new BluetoothDiscovery();
     // Settings asks for both transports on one tap. Limit them independently.
     private static final BluetoothDiscovery inquiry = new BluetoothDiscovery();
+    private final BluetoothDiscovery.InquiryWindow visit = new BluetoothDiscovery.InquiryWindow();
     private final BluetoothDiscovery offers = new BluetoothDiscovery();
 
     static File path(Context c) {
@@ -131,6 +132,7 @@ final class BluetoothLink {
         closed = true;
         discovery.pause();
         inquiry.pause();
+        visit.clear();
         offers.pause();
         notifyAll();
         shutdown(bound.getFileDescriptor());
@@ -159,6 +161,7 @@ final class BluetoothLink {
             if (gatt != null) shutdown(gatt.getFileDescriptor());
             discovery.pause();
             inquiry.pause();
+            visit.clear();
             offers.pause();
         }
         awaitingAccess = false;
@@ -220,9 +223,11 @@ final class BluetoothLink {
         p.events = (short) OsConstants.POLLIN;
         StructPollfd[] fds = {p};
         Os.fcntlInt(fd, OsConstants.F_SETFL, OsConstants.O_NONBLOCK);
-        // 'P' for power, 'I' for Inquiry, 'V' for visibility, 'C' for Classic, 'G' for GATT.
+        // 'P' for power, 'I' for Inquiry, 'R' for a same-page repeat,
+        // 'V' for visibility, 'C' for Classic, 'G' for GATT.
         // A silent connection is LE. Ignore transient filter changes.
         boolean explicit = Os.poll(fds, 350) != 0;
+        boolean repeat = false;
         if (explicit) {
             byte[] msg = new byte[9];
             if (closed || (p.revents & OsConstants.POLLIN) == 0) return false;
@@ -230,6 +235,7 @@ final class BluetoothLink {
             // 'C' identifies a selected Classic audio result. Like a
             // visibility offer, this can outlive focus during Android's UI.
             if (length == 7 && msg[0] == 'C') {
+                synchronized (this) { visit.clear(); }
                 byte[] requestBytes = Arrays.copyOf(msg, length);
                 activity.runOnUiThread(() -> {
                     if (!closed) pairing.select(peer, requestBytes, now);
@@ -270,7 +276,7 @@ final class BluetoothLink {
                 return true;
             }
             if (msg[0] == 'P') {
-                synchronized (this) { peers.clear(); }
+                synchronized (this) { peers.clear(); visit.clear(); }
                 activity.runOnUiThread(() -> {
                     if (!closed) {
                         pairing.stopCarInquiry();
@@ -286,21 +292,31 @@ final class BluetoothLink {
                     activity.runOnUiThread(() -> { if (!closed) reconcile.run(); });
                 }
             }
-            if (msg[0] != 'I' || !search.hasInput() || Os.poll(fds, 350) != 0) return false;
+            repeat = msg[0] == 'R';
+            if (!repeat && msg[0] != 'I') return false;
+            if (!repeat) {
+                synchronized (this) { visit.clear(); }
+                if (!search.hasInput()) return false;
+            }
+            if (Os.poll(fds, 350) != 0) return false;
         }
+        final boolean radioOnly;
         synchronized (this) {
             if (closed) return false;
             if (explicit) {
                 // A skipped inquiry consumes the tap but no radio-start slot.
-                if (!inquiry.consume(search) || classic != null) return false;
+                boolean tapped = inquiry.consume(search);
+                if (classic != null || !visit.accept(now, repeat, tapped)) return false;
+                radioOnly = !tapped;
                 classic = peer;
             } else {
+                radioOnly = false;
                 if (le != null || !discovery.reserve(request)) return false;
                 peers.begin(SystemClock.elapsedRealtime());
                 le = peer;
             }
         }
-        new Thread(() -> scan(peer, fds, explicit, now), explicit ? "bt-inquiry" : "ble-scan").start();
+        new Thread(() -> scan(peer, fds, explicit, radioOnly, now), explicit ? "bt-inquiry" : "ble-scan").start();
         return true;
     }
 
@@ -337,10 +353,11 @@ final class BluetoothLink {
         else try { peer.close(); } catch (IOException ignored) { }
     }
 
-    private void scan(LocalSocket peer, StructPollfd[] fds, boolean classicRequest, long requested) {
+    private void scan(LocalSocket peer, StructPollfd[] fds, boolean classicRequest, boolean radioOnly, long requested) {
         try (LocalSocket owned = peer) {
             if (closed || Os.poll(fds, 0) != 0) return;
-            if (classicRequest) BluetoothInquiry.scan(activity.getApplicationContext(), fds, inquiry, pairing, requested);
+            if (classicRequest)
+                BluetoothInquiry.scan(activity.getApplicationContext(), fds, inquiry, pairing, requested, radioOnly);
             else scanLe(owned.getFileDescriptor(), fds);
         } catch (ErrnoException | IOException | RuntimeException e) {
             if (!closed) Log.w(TAG, "Bluetooth scan unavailable");

@@ -79,13 +79,13 @@ final class BluetoothInquiry extends BroadcastReceiver {
     }
 
     static void scan(Context context, StructPollfd[] fds, BluetoothDiscovery inquiry,
-                     BluetoothPairing pairing, long requested) throws ErrnoException {
+                     BluetoothPairing pairing, long requested, boolean radioOnly) throws ErrnoException {
         BluetoothAdapter adapter = BluetoothLink.adapter(context);
         if (adapter == null) return;
         BluetoothDiscovery.AudioPeers<BluetoothDevice> audio = pairing.audio;
-        boolean observeAccessory = Build.VERSION.SDK_INT >= 36 && Kernel.carPlayBluetooth();
+        boolean observeAccessory = !radioOnly && Build.VERSION.SDK_INT >= 36 && Kernel.carPlayBluetooth();
         BluetoothInquiry receiver = new BluetoothInquiry(fds[0].fd, audio, observeAccessory);
-        if (Build.VERSION.SDK_INT >= 37 && adapter.getProfileConnectionState(BluetoothProfile.A2DP)
+        if (!radioOnly && Build.VERSION.SDK_INT >= 37 && adapter.getProfileConnectionState(BluetoothProfile.A2DP)
                 == BluetoothProfile.STATE_CONNECTED) {
             // Keep the headset's original one-interval delay. The local
             // accessory and the routed headset have separate selection state.
@@ -115,7 +115,8 @@ final class BluetoothInquiry extends BroadcastReceiver {
             boolean allowed = available(context, adapter, true);
             if (allowed && !receiver.stopped && Os.poll(fds, 0) == 0)
                 receiver.started = inquiry.tryStart(SystemClock.elapsedRealtime(), adapter::startDiscovery);
-            android.util.Log.i("iDroidBluetooth", "Classic inquiry: allowed=" + allowed + " started=" + receiver.started);
+            android.util.Log.i("iDroidBluetooth", "Classic inquiry: allowed=" + allowed + " started=" + receiver.started
+                    + " repeat=" + radioOnly);
             // An existing link may prevent a radio inquiry. The accessory
             // socket can still arrive, including after ACTION_ACL_CONNECTED.
             if (observeAccessory) receiver.awaitAccessory(fds, adapter, pairing, requested);

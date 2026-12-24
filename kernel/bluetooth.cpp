@@ -817,6 +817,7 @@ void* serve(void* opaque) {
   if (power >= 0) close(power);
   int scan = -1, inquiry = -1, visibility = -1, accessory = -1;
   bool offered = false, waiting = false;
+  bool repeat = false, repeating = false;
   ClassicPairing classic;
   Central central;
   auto end_offer = [&] {
@@ -830,6 +831,9 @@ void* serve(void* opaque) {
     if (state.inquiry != never) {
       auto now = Clock::now();
       if (now >= state.inquiry) {
+        // Settings repeats short inquiries without another touch. Only a
+        // live panel and a continuing page scan qualify for the next one.
+        repeat = inquiry >= 0 && (state.page_scan & 2) && classic.stage == ClassicPairing::Idle;
         if (inquiry >= 0) close(std::exchange(inquiry, -1));
         constexpr uint8_t complete[] = {4, 1, 1, 0};
         if (state.inquiry_complete && !send_event(events, complete, sizeof complete)) break;
@@ -897,6 +901,7 @@ void* serve(void* opaque) {
             (classic.stage == ClassicPairing::Idle || paging)
             && classic_record(record, n, 9)) {
           if (!classic.start(events, record, n)) break;
+          repeat = false;
           if (classic.stage == ClassicPairing::Idle) end_offer();
         } else {
           end_offer();
@@ -959,6 +964,7 @@ void* serve(void* opaque) {
       if (!status[3]) {
         end_offer();
         offered = true;
+        repeat = false;
         if (inquiry >= 0) close(std::exchange(inquiry, -1));
         classic = {};
         classic.outgoing = true;
@@ -1020,10 +1026,17 @@ void* serve(void* opaque) {
       visibility = connect_panel('V');
       waiting = visibility >= 0;
     }
+    if (reset || left || !(state.page_scan & 2) || classic.stage != ClassicPairing::Idle) {
+      repeat = false;
+      if (repeating && inquiry >= 0) close(std::exchange(inquiry, -1));
+    }
     if (searching != state.inquiring()) {
       if (inquiry >= 0) close(inquiry);
-      inquiry = state.inquiring() && classic.stage != ClassicPairing::Paging ? connect_panel('I') : -1;
-      if (inquiry >= 0 && wireless_iap) {
+      repeating = repeat && state.inquiring();
+      inquiry = state.inquiring() && classic.stage != ClassicPairing::Paging
+          ? connect_panel(repeating ? 'R' : 'I') : -1;
+      repeat = false;
+      if (inquiry >= 0 && !repeating && wireless_iap) {
         // A displayed accessory can be selected after Inquiry Complete.
         // Keep its lifetime separate from the scan, up to reset or teardown.
         pollfd watch{accessory, POLLIN, 0};
