@@ -58,7 +58,13 @@ for rj in app/libs/runtime/*.jar; do
   [ -f "$rj" ] || continue
   JAVAC_CP="$JAVAC_CP:$rj"
 done
-javac --release 8 -Xlint:-options -cp "$JAVAC_CP" -d "$O/classes" $(find app/src "$O/gen" -name '*.java')
+FACE_SRC=
+if [ "${IDROID_FACE:-0}" = 1 ]; then
+  python3 scripts/prepare-face.py --offline
+  FACE_SRC=app/face/src
+  JAVAC_CP="$JAVAC_CP:build/face/opencv.jar"
+fi
+javac --release 8 -Xlint:-options -cp "$JAVAC_CP" -d "$O/classes" $(find app/src "$O/gen" $FACE_SRC -name '*.java')
 # d8 reads a file of its own arguments, which keeps the command line short: where the SDK's
 # wrapper is a batch file, the shell hands it to cmd.exe, which limits what a command line
 # may carry, and the app's classes are more than that.
@@ -67,6 +73,10 @@ for rj in app/libs/runtime/*.jar; do
   [ -f "$rj" ] || continue
   printf '%s\n' "$rj" >> "$O/dex-args.txt"
 done
+if [ -n "$FACE_SRC" ]; then
+  printf '%s\n' build/face/opencv.jar >> "$O/dex-args.txt"
+  (cd build/face && zip -q -r ../apk/base.apk assets/face lib/arm64-v8a/libopencv_java4.so lib/arm64-v8a/libc++_shared.so)
+fi
 "$D8" --lib "$JAR" --min-api 26 --output "$O/dex" "@$O/dex-args.txt"
 # The SDK's dexdump reads the dex back; Windows ships it as dexdump.exe, which `-x` does not
 # accept, so the leak check below would silently not run there.

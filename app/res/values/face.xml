@@ -1,0 +1,32 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string name="face_title">Face unlock</string>
+    <string name="face_settings_off">Enroll a face to unlock the app with the front camera</string>
+    <string name="face_settings_on">On · Manage your enrolled face</string>
+    <string name="face_verify">Unlock iDroid</string>
+    <string name="face_enroll">Enroll your face</string>
+    <string name="face_enrolled">Face unlock is on</string>
+    <string name="face_privacy">This protects only the iDroid window. Your front camera captures facial features that are encrypted and stored on this device. No photos are saved.</string>
+    <string name="face_warning">This 2D check has no liveness detection. A photo could unlock the app.</string>
+    <string name="face_start">Enroll with front camera</string>
+    <string name="face_clear">Remove enrolled face</string>
+    <string name="face_cleared">Face data removed</string>
+    <string name="face_replace">Remove your current face before enrolling another.</string>
+    <string name="face_device_lock">Use Android screen lock</string>
+    <string name="face_fallback">You can still unlock iDroid with your Android screen lock.</string>
+    <string name="face_lock_needed">Set up a PIN, pattern or password in Android settings first.</string>
+    <string name="face_confirm_enroll">Confirm screen lock to enroll a face</string>
+    <string name="face_confirm_clear">Confirm screen lock to remove your face</string>
+    <string name="face_canceled">Screen lock verification canceled</string>
+    <string name="face_align">Center your face in the circle</string>
+    <string name="face_hint">Look at the front camera in good light.</string>
+    <string name="face_progress">Hold still · %1$d of %2$d</string>
+    <string name="face_mismatch">Face did not match. Try again.</string>
+    <string name="face_single">Keep the same face in view</string>
+    <string name="face_camera_denied">Allow camera access in Android settings to use face unlock.</string>
+    <string name="face_camera_retry">Try camera again</string>
+    <string name="face_unavailable">Face recognition is unavailable</string>
+    <string name="face_saving">Saving face data…</string>
+    <string name="face_removing">Removing face data…</string>
+    <string name="face_storage_error">Could not update face data. Please try again.</string>
+</resources>
