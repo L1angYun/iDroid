@@ -183,7 +183,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     private boolean trackpadDrawn;     // guarded by lock
     private volatile boolean panelOn = true;
     private BootStats stats;
-    private final ColorTransform color = new ColorTransform();
+    private final ColorTransform color = new ColorTransform(this);
     private long linkBaseline;
 
     void observe(PanelLink source, BootStats boot, boolean fresh) {
@@ -1510,6 +1510,10 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         }
         if (w <= 0 || h <= 0) return;
         layoutScreen(w, h);
+    }
+
+    void onPanelColor() {
+        color.sync();
     }
 
     /** Clears the CPU fallback bitmap and its staging buffer once the GPU layer has completed on screen. */

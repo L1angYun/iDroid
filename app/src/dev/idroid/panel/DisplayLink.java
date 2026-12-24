@@ -18,6 +18,7 @@ final class DisplayLink {
     // The native display presents one panel. A previous Activity can destroy its surface
     // after the replacement has attached (for example after installing an update).
     private static volatile PanelView owner;
+    private static boolean missingPanelColor;
 
     /** Whether this device has it. */
     static final boolean LOADED = load();
@@ -100,6 +101,17 @@ final class DisplayLink {
         return LOADED && view == owner && onScreenNative();
     }
 
+    /** Publish the current matrix. Only a latched, visible, pre-coloured frame takes it over. */
+    static synchronized boolean panelColor(PanelView view, float[] matrix) {
+        if (!LOADED || view != owner || missingPanelColor) return false;
+        try {
+            return setPanelColor(matrix);
+        } catch (UnsatisfiedLinkError e) {
+            missingPanelColor = true;  // older idroidpanel
+            return false;
+        }
+    }
+
     /** The physical display's live presented refresh rate (bounded by its active mode), for ADPF targets. */
     static void displayRefreshRate(int displayId, float modeHz, float liveHz, boolean capped) {
         if (LOADED && (modeHz > 0f || liveHz > 0f)) setDisplayRefreshRate(displayId, modeHz, liveHz, capped);
@@ -118,6 +130,11 @@ final class DisplayLink {
     private static void onLayerShown() {
         PanelView view = owner;
         if (view != null) view.post(view::onLayerShown);
+    }
+
+    private static void onPanelColor() {
+        PanelView view = owner;
+        if (view != null) view.post(view::onPanelColor);
     }
 
     /** How many pictures a second the layer gets at most: what it asks the screen to refresh at. */
@@ -163,6 +180,8 @@ final class DisplayLink {
     private static native long frameSizeNative();
 
     private static native boolean onScreenNative();
+
+    private static native boolean setPanelColor(float[] matrix);
 
     private static native boolean listeningNative(String path);
 

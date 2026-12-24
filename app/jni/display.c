@@ -120,6 +120,7 @@ static JavaVM* g_vm;
 static jclass g_display_link;
 static jmethodID g_on_frame_size;
 static jmethodID g_on_layer_shown;
+static jmethodID g_on_panel_color;
 
 static int32_t transform_for_quarter_turns(int q) {
   switch (q & 3) {
@@ -281,10 +282,74 @@ static void send_display_refresh_locked(void) {  // g_client_lock held
   }
 }
 
-static void send_display_refresh(void) {
-  pthread_mutex_lock(&g_client_lock);
-  send_display_refresh_locked();
-  pthread_mutex_unlock(&g_client_lock);
+static int wake_release_worker_locked(void);
+
+// g_client_lock. Only the newest matrix matters. Never wait for socket space on
+// a caller's thread; the release worker polls the same peer even while idle.
+static float g_panel_matrix[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+static uint32_t g_panel_sequence;
+static unsigned g_panel_row = 3;
+
+static void flush_color_locked(void) {
+  while (g_client >= 0 && g_panel_row < 3) {
+    struct DisplayPacket p = display_color_packet(g_panel_sequence, g_panel_row, g_panel_matrix);
+    ssize_t sent;
+    do sent = send(g_client, &p, sizeof p, MSG_NOSIGNAL | MSG_DONTWAIT);
+    while (sent < 0 && errno == EINTR);
+    if (sent < 0 && errno == EAGAIN) return;
+    if (sent != (ssize_t)sizeof p) {
+      g_panel_row = 3;
+      shutdown(g_client, SHUT_RDWR);
+      return;
+    }
+    ++g_panel_row;
+  }
+}
+
+static void queue_color_locked(const float* matrix) {
+  if (matrix) {
+    if (!memcmp(g_panel_matrix, matrix, sizeof g_panel_matrix)) return;
+    memcpy(g_panel_matrix, matrix, sizeof g_panel_matrix);
+  }  // NULL forces a fresh set of rows for a new connection.
+  if (g_client < 0) return;
+  if (++g_panel_sequence == 0) ++g_panel_sequence;
+  g_panel_row = 0;
+  flush_color_locked();
+  if (g_panel_row < 3 && !wake_release_worker_locked()) shutdown(g_client, SHUT_RDWR);
+}
+
+// g_lock. Ignore completions predating a change of path or a hidden layer.
+// The Java owner can read the result without taking the presentation lock.
+static uint64_t g_color_epoch;
+static int g_pending_color, g_latched_color;
+static _Atomic int g_panel_active;
+
+static int update_panel_color(void) {
+  const int active = g_latched_color && g_shown && g_alpha > 0;
+  if (active == g_panel_active) return 0;
+  g_panel_active = active;
+  return 1;
+}
+
+static int reset_panel_color(void) {
+  ++g_color_epoch;
+  g_pending_color = g_latched_color = 0;
+  return update_panel_color();
+}
+
+static uint64_t submit_color(uint32_t flags) {
+  const int color = (flags & kDisplayPanelColor) != 0;
+  if (color != g_pending_color) {
+    ++g_color_epoch;
+    g_pending_color = color;
+  }
+  return g_color_epoch;
+}
+
+static int latch_color(uint64_t epoch, int64_t latch_ns) {
+  if (epoch != g_color_epoch || latch_ns <= 0 || g_latched_color == g_pending_color) return 0;
+  g_latched_color = g_pending_color;
+  return update_panel_color();
 }
 
 struct FrameRelease {
@@ -354,10 +419,12 @@ static void* release_worker(void* unused) {
       fds[2 + count++] = (struct pollfd){frame->fence, POLLIN, 0};
       if (frame->fence < 0) fds[1].events |= POLLOUT;
     }
-    if (count && peer < 0) {
+    if (g_client >= 0 && g_panel_row < 3) fds[1].events |= POLLOUT;
+    if ((count || (fds[1].events & POLLOUT)) && peer < 0) {
       generation = g_generation;
       peer = fcntl(g_client, F_DUPFD_CLOEXEC, 0);
       if (peer < 0) {
+        g_panel_row = 3;
         shutdown(g_client, SHUT_RDWR);
         for (int i = 0; i < count; ++i) clear_deferred(slots[i]);
         count = 0;
@@ -375,7 +442,10 @@ static void* release_worker(void* unused) {
     }
     pthread_mutex_lock(&g_client_lock);
     if (peer >= 0 && (ready < 0 || (fds[1].revents & (failed | POLLRDHUP)))) {
-      if (generation == g_generation && g_client >= 0) shutdown(g_client, SHUT_RDWR);
+      if (generation == g_generation && g_client >= 0) {
+        g_panel_row = 3;
+        shutdown(g_client, SHUT_RDWR);
+      }
       for (int i = 0; i < count; ++i) clear_deferred(slots[i]);
       close(peer);
       peer = -1;
@@ -398,35 +468,39 @@ static void* release_worker(void* unused) {
           clear_deferred(slot);
         }
       }
+      if (fds[1].revents & POLLOUT) flush_color_locked();
     }
     pthread_mutex_unlock(&g_client_lock);
   }
+}
+
+static int wake_release_worker_locked(void) {  // g_client_lock held until the work is queued
+  if (g_release_wake < 0) {
+    g_release_wake = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
+    if (g_release_wake < 0) return 0;
+    pthread_t worker;
+    if (pthread_create(&worker, NULL, release_worker, NULL) != 0) {
+      close(g_release_wake);
+      g_release_wake = -1;
+      return 0;
+    }
+    pthread_detach(worker);
+  }
+  int result;
+  do result = eventfd_write(g_release_wake, 1);
+  while (result < 0 && errno == EINTR);
+  return result == 0 || errno == EAGAIN;
 }
 
 // Takes ownership of the fence even when the socket has already gone away.
 static void defer_release(const struct FrameRelease* frame) {
   pthread_mutex_lock(&g_client_lock);
   if (frame->generation == g_generation && g_client >= 0) {
-    if (g_release_wake < 0) {
-      g_release_wake = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
-      if (g_release_wake >= 0) {
-        pthread_t worker;
-        if (pthread_create(&worker, NULL, release_worker, NULL) == 0) {
-          pthread_detach(worker);
-        } else {
-          close(g_release_wake);
-          g_release_wake = -1;
-        }
-      }
-    }
-    for (int i = 0; g_release_wake >= 0 && i < kDeferredReleases; ++i) {
+    for (int i = 0; i < kDeferredReleases; ++i) {
       if (g_deferred[i].used) continue;
+      if (!wake_release_worker_locked()) break;
       g_deferred[i].frame = *frame;
       g_deferred[i].used = 1;
-      int result;
-      do result = eventfd_write(g_release_wake, 1);
-      while (result < 0 && errno == EINTR);
-      if (result < 0 && errno != EAGAIN) shutdown(g_client, SHUT_RDWR);
       pthread_mutex_unlock(&g_client_lock);
       return;
     }
@@ -680,6 +754,7 @@ static void glass_wait(uint32_t generation, uint32_t seq, int64_t latch_ns, int 
 // is on the glass.
 struct Shown {
   uint32_t generation;
+  uint64_t color_epoch;
   uint32_t replaced_seq;
   int replaced;
   uint32_t seq;
@@ -694,10 +769,9 @@ static void on_complete(void* context, ASurfaceTransactionStats* stats) {
     int fence = ASurfaceTransactionStats_getPreviousReleaseFenceFd(stats, shown->layer->control);
     release_frame(shown->generation, shown->replaced_seq, fence, 0);
   }
+  // A frame SurfaceFlinger never took (a later one replaced it first) has no latch time.
+  const int64_t latch_ns = ASurfaceTransactionStats_getLatchTime(stats);
   if (shown->timed) {
-    // A frame SurfaceFlinger never took (a later one replaced it first) has no latch time,
-    // and was never on the glass.
-    const int64_t latch_ns = ASurfaceTransactionStats_getLatchTime(stats);
     const int fence = ASurfaceTransactionStats_getPresentFenceFd(stats);
     if (latch_ns > 0) glass_wait(shown->generation, shown->seq, latch_ns, fence, shown->timing);
     else {
@@ -705,15 +779,19 @@ static void on_complete(void* context, ASurfaceTransactionStats* stats) {
       if (shown->timing.submitted && shown->timing.acquire >= 0) close(shown->timing.acquire);
     }
   }
-  int notify_shown = 0;
+  int notify_shown = 0, notify_color = 0;
   pthread_mutex_lock(&g_lock);
-  if (shown->layer == g_layer && shown->generation == g_generation && g_on_screen && !g_hidden && !g_layer_shown) {
-    g_layer_shown = 1;
-    notify_shown = 1;
+  if (shown->layer == g_layer && shown->generation == g_generation && g_on_screen && !g_hidden) {
+    notify_color = latch_color(shown->color_epoch, latch_ns);
+    if (!g_layer_shown) {
+      g_layer_shown = 1;
+      notify_shown = 1;
+    }
   }
   layer_drop(shown->layer);
   pthread_mutex_unlock(&g_lock);
   free(shown);
+  if (notify_color) tell_java(g_on_panel_color);
   if (notify_shown) tell_java(g_on_layer_shown);
 }
 
@@ -988,6 +1066,7 @@ static void apply(AHardwareBuffer* buffer, uint32_t width, uint32_t height, int 
     if (ticket) g_on_commit(t, (void*)ticket, on_commit);
     SetBufferWithRelease set = buffer_release_api();
     const int timed = (flags & kDisplayGlassTime) != 0;
+    const uint64_t color_epoch = submit_color(flags);
     struct Timing timing = {0};
     if (timed && (flags & kDisplayTimeline)) timing = timeline_target(t, not_before_ns);
     if (timed && (timing.period || (flags & kDisplayMeasure))) {
@@ -1001,12 +1080,12 @@ static void apply(AHardwareBuffer* buffer, uint32_t width, uint32_t height, int 
       *frame = (struct FrameRelease){.generation = g_generation, .seq = seq,
                                      .forward_fence = (flags & kDisplayReleaseFences) != 0};
       set(t, g_layer->control, buffer, fence, frame, on_buffer_release);
-      // The first frame, or the first since the host hid the layer; and any the host asks the
-      // time of.
-      if (!g_on_screen || g_hidden || timed) {
+      // Keep asking for completion until a change of colour path has actually latched.
+      if (!g_on_screen || g_hidden || timed || g_latched_color != g_pending_color) {
         struct Shown* shown = calloc(1, sizeof *shown);
         if (shown) {
           shown->generation = g_generation;
+          shown->color_epoch = color_epoch;
           shown->seq = seq;
           shown->timing = timing;
           shown->timed = timed;
@@ -1019,6 +1098,7 @@ static void apply(AHardwareBuffer* buffer, uint32_t width, uint32_t height, int 
       ASurfaceTransaction_setBuffer(t, g_layer->control, buffer, fence);
       struct Shown* shown = calloc(1, sizeof *shown);
       shown->generation = g_generation;
+      shown->color_epoch = color_epoch;
       shown->timing = timing;
       shown->replaced = g_on_screen;
       shown->replaced_seq = g_on_screen_seq;
@@ -1066,12 +1146,14 @@ static void serve(int fd) {
   g_display_sent_ns = 0;
   memset(g_frame_times, 0, sizeof g_frame_times);
   g_frame_idx = 0;
-  pthread_mutex_unlock(&g_client_lock);
   g_on_screen = 0;
   g_layer_shown = 0;
   g_hidden = 0;
+  reset_panel_color();
   send_showing();
-  send_display_refresh();
+  queue_color_locked(NULL);
+  send_display_refresh_locked();
+  pthread_mutex_unlock(&g_client_lock);
   pthread_mutex_unlock(&g_lock);
   LOGI("display link: the host is here");
   // The time sent ahead of a frame ('IDTM'), and the sequence of the frame it is of.
@@ -1146,8 +1228,10 @@ static void serve(int fd) {
         pthread_mutex_lock(&g_lock);
         g_hidden = 1;
         g_layer_shown = 0;
+        int notify_color = reset_panel_color();
         apply(NULL, 0, 0, -1, 0, 0, 0);
         pthread_mutex_unlock(&g_lock);
+        if (notify_color) tell_java(g_on_panel_color);
         continue;
       }
       // Its time, where one came ahead of it that the screen can still keep it to: one long
@@ -1210,6 +1294,7 @@ static void serve(int fd) {
   pthread_mutex_lock(&g_lock);
   pthread_mutex_lock(&g_client_lock);
   g_client = -1;
+  g_panel_row = 3;
   ++g_generation;
   g_display_sent_ns = 0;
   memset(g_frame_times, 0, sizeof g_frame_times);
@@ -1230,6 +1315,7 @@ static void serve(int fd) {
   g_on_screen = 0;
   g_layer_shown = 0;
   g_hidden = 0;
+  int notify_color = reset_panel_color();
   // The size stays: it is the guest's panel, which a new host draws the same, and a panel laid
   // out while no frame is coming (the app coming back to the front) reads it. The next frame is
   // news either way.
@@ -1238,6 +1324,7 @@ static void serve(int fd) {
   apply(NULL, 0, 0, -1, 0, 0, 0);  // the layer hides: what is under it shows
   pthread_mutex_unlock(&g_lock);
   close(fd);
+  if (notify_color) tell_java(g_on_panel_color);
   LOGI("display link: the host is gone");
 }
 
@@ -1342,6 +1429,10 @@ JNIEXPORT void JNICALL Java_dev_idroid_panel_DisplayLink_setSurface(JNIEnv* env,
     g_on_layer_shown = (*env)->GetStaticMethodID(env, cls, "onLayerShown", "()V");
     if (g_on_layer_shown == NULL) (*env)->ExceptionClear(env);
   }
+  if (g_on_panel_color == NULL) {
+    g_on_panel_color = (*env)->GetStaticMethodID(env, cls, "onPanelColor", "()V");
+    if (g_on_panel_color == NULL) (*env)->ExceptionClear(env);
+  }
   pthread_mutex_lock(&g_lock);
   // The parent the layer lies on: the view's own control (Android 14's bridge from
   // SurfaceView.getSurfaceControl()), else a host layer of ours on the window.
@@ -1424,6 +1515,7 @@ JNIEXPORT void JNICALL Java_dev_idroid_panel_DisplayLink_setSurface(JNIEnv* env,
     g_on_screen = 0;
     g_layer_shown = 0;
     g_hidden = 0;
+    reset_panel_color();  // the owner syncs the new parent after setSurface returns
     if (new_parent) {
       ASurfaceControl* control = ASurfaceControl_create(new_parent, "iDroid panel");
       if (control) {
@@ -1509,6 +1601,7 @@ JNIEXPORT void JNICALL Java_dev_idroid_panel_DisplayLink_setPanel(JNIEnv* env, j
   g_left = left, g_top = top, g_width = width, g_height = height;
   g_transform = transform_for_quarter_turns(quarter_turns);
   g_shown = on;
+  int notify_color = update_panel_color();
   if (!on) pace(0, 0, 0);
   if (g_layer) {
     ASurfaceTransaction* t = ASurfaceTransaction_create();
@@ -1517,6 +1610,7 @@ JNIEXPORT void JNICALL Java_dev_idroid_panel_DisplayLink_setPanel(JNIEnv* env, j
     ASurfaceTransaction_delete(t);
   }
   pthread_mutex_unlock(&g_lock);
+  if (notify_color) tell_java(g_on_panel_color);
 }
 
 // How much the layer shows, from 0 (hidden) to 1: the panel fades in over the boot animation.
@@ -1525,9 +1619,11 @@ JNIEXPORT void JNICALL Java_dev_idroid_panel_DisplayLink_setAlpha(JNIEnv* env, j
   (void)cls;
   if (alpha < 0) alpha = 0;
   if (alpha > 1) alpha = 1;
+  int notify_color = 0;
   pthread_mutex_lock(&g_lock);
   if (alpha != g_alpha) {
     g_alpha = alpha;
+    notify_color = update_panel_color();
     if (g_layer) {
       ASurfaceTransaction* t = ASurfaceTransaction_create();
       set_look(t);
@@ -1536,6 +1632,20 @@ JNIEXPORT void JNICALL Java_dev_idroid_panel_DisplayLink_setAlpha(JNIEnv* env, j
     }
   }
   pthread_mutex_unlock(&g_lock);
+  if (notify_color) tell_java(g_on_panel_color);
+}
+
+JNIEXPORT jboolean JNICALL Java_dev_idroid_panel_DisplayLink_setPanelColor(JNIEnv* env, jclass cls,
+                                                                           jfloatArray values) {
+  (void)cls;
+  if (!values || (*env)->GetArrayLength(env, values) != 9) return JNI_FALSE;
+  float matrix[9];
+  (*env)->GetFloatArrayRegion(env, values, 0, 9, matrix);
+  if ((*env)->ExceptionCheck(env)) return JNI_FALSE;
+  pthread_mutex_lock(&g_client_lock);
+  queue_color_locked(matrix);
+  pthread_mutex_unlock(&g_client_lock);
+  return g_panel_active ? JNI_TRUE : JNI_FALSE;
 }
 
 // How many frames the host has sent: the panel tells from them when iOS's screen moves.

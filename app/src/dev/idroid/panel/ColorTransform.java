@@ -9,46 +9,56 @@ import android.view.SurfaceView;
 
 import org.lsposed.hiddenapibypass.HiddenApiBypass;
 
+import java.util.Arrays;
+
 /**
  * The display's colour matrix from iOS (Night Shift, True Tone: kernel/hostlink.h color_matrix),
- * set as SurfaceFlinger's colour transform on the layer of the view that shows the panel. That
- * layer holds both the canvas the panel draws and the GPU's layer (app/jni/display.c), so both
- * paths take it; SurfaceFlinger applies it on linear RGB, as the panel's own hardware would.
- * Only this app's layer changes; the transform goes when the layer does.
+ * applied to linear RGB. Keep the parent layer's transform for the canvas and older hosts.
+ * A GPU frame that already includes the transform needs a neutral parent instead.
  */
 final class ColorTransform {
     private static final String TAG = "iDroidColor";
     private static final float[] NO_TRANSLATION = {0, 0, 0};
     private static final float[] IDENTITY = {1, 0, 0, 0, 1, 0, 0, 0, 1};
 
-    private float[] matrix;  // row-major, out = m · in; null until this guest gives one
+    private final PanelView owner;
+    private float[] matrix = IDENTITY;  // row-major, out = m · in
+    private float[] applied;
     private SurfaceView target;
     private boolean failed;
 
+    ColorTransform(PanelView owner) {
+        this.owner = owner;
+    }
+
     synchronized void set(float[] m) {
-        matrix = m;
-        apply();
+        // The panel's own calibration (about 0.998 on the diagonal, Night Shift off) is no change.
+        if (m == null) m = IDENTITY;
+        boolean neutral = true;
+        for (int i = 0; i < 9; i++) neutral &= Math.abs(m[i] - IDENTITY[i]) < 0.01f;
+        if (neutral) m = IDENTITY;
+        if (Arrays.equals(matrix, m)) return;
+        matrix = neutral ? IDENTITY : m.clone();
+        sync();
     }
 
     /** The view that shows the panel now (the phone's, or an external display's). */
     synchronized void target(SurfaceView view) {
         target = view;
-        apply();
+        applied = null;  // even the same view may have a new SurfaceControl
+        failed = false;
+        sync();
     }
 
-    private void apply() {
-        if (Build.VERSION.SDK_INT < 29 || failed || target == null) return;
+    synchronized void sync() {
+        if (Build.VERSION.SDK_INT < 29 || target == null) return;
+        float[] m = DisplayLink.panelColor(owner, matrix) ? IDENTITY : matrix;
+        if (failed || Arrays.equals(applied, m)) return;
         SurfaceControl sc = target.getSurfaceControl();
         if (sc == null || !sc.isValid()) return;
-        // The panel's own calibration (about 0.998 on the diagonal, Night Shift off) is no change.
-        float[] m = matrix != null ? matrix : IDENTITY;
-        boolean neutral = true;
-        for (int i = 0; i < 9; i++) neutral &= Math.abs(m[i] - IDENTITY[i]) < 0.01f;
-        if (neutral) m = IDENTITY;
         // SurfaceFlinger reads the nine floats column by column.
         float[] columns = {m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]};
-        try {
-            SurfaceControl.Transaction t = new SurfaceControl.Transaction();
+        try (SurfaceControl.Transaction t = new SurfaceControl.Transaction()) {
             HiddenApiBypass.invoke(SurfaceControl.Transaction.class, t, "setColorTransform", sc, columns,
                     NO_TRANSLATION);
             // A hardware composer may take a layer's colour transform and not apply it (Qualcomm's
@@ -56,8 +66,9 @@ final class ColorTransform {
             // were tinted). A rounded corner, which the GPU's layer inherits and no composer
             // draws, has SurfaceFlinger compose the panel itself while the colour is changed.
             HiddenApiBypass.invoke(SurfaceControl.Transaction.class, t, "setCornerRadius", sc,
-                    neutral ? 0f : 1f);
+                    m == IDENTITY ? 0f : 1f);
             t.apply();
+            applied = m;
         } catch (Throwable e) {
             failed = true;
             Log.w(TAG, "the layer's colour transform cannot be set", e);
