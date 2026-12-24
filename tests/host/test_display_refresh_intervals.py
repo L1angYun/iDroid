@@ -23,9 +23,11 @@ NATIVE = r"""
 #include <string>
 #include <vector>
 #include "kernel/commpage.h"
+#include "kernel/identity.h"
 namespace commpage = idroid::commpage;
 namespace hostlink { int g_refresh_hz = 60; }
 namespace identity {
+using idroid::identity::Identity;
 bool is_phone = true;
 bool phone() { return is_phone; }
 bool mac() { return false; }
@@ -189,7 +191,25 @@ void refresh_step() {
   }
   puts("phone step: seconds, Mach ticks, independent modes, reset and other devices passed");
 }
-int main() { registry(); phone_timing(); refresh_step(); }
+void heartbeat() {
+  identity::Identity model{};
+  check(animation_clock(120, true, model) == 120, "14 changed clock");
+  strcpy(model.os_build, "24C101");
+  strcpy(model.board, "V64AP");
+  strcpy(model.machine, "iPhone19,3");
+  check(animation_clock(120, true, model) == 120, "18 changed clock");
+  strcpy(model.machine, "iPhone17,1");
+  check(animation_clock(120, true, model) == 120, "wrong board");
+  strcpy(model.board, "D93AP");
+  for (int hz : {30, 60, 90, 120, 144, 240}) {
+    check(animation_clock(hz, false, model) == hz, "disabled clock changed");
+    check(animation_clock(hz, true, model) == (hz == 120 ? 240 : hz), "unexpected clock");
+  }
+  strcpy(model.os_build, "24B156");
+  check(animation_clock(120, true, model) == 120, "unsupported build");
+  puts("Core Animation clock: fixed panel, opt-in, model and build gates passed");
+}
+int main() { registry(); phone_timing(); refresh_step(); heartbeat(); }
 """
 
 class DisplayRefreshIntervalsTest(unittest.TestCase):
@@ -198,6 +218,7 @@ class DisplayRefreshIntervalsTest(unittest.TestCase):
         source=(ROOT/"kernel/iokit.cpp").read_text()
         values="struct DictEntry;\n"+source[source.index("struct Value {"):source.index("bool equal(const Value&")]
         functions="\n".join(block(source,s) for s in ("Value make_num(","void set_prop(","void sync_display_timing("))
+        functions+="\n"+block((ROOT/"kernel/main.cpp").read_text(encoding="utf-8"), "int animation_clock(")
         text=NATIVE.replace("__VALUES__",values).replace("__FUNCTIONS__",functions)
         with tempfile.TemporaryDirectory() as d:
             p=Path(d); (p/"refresh.cpp").write_text(text)

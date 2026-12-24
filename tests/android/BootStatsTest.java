@@ -69,7 +69,7 @@ public class BootStatsTest {
         if (!Boolean.FALSE.equals(BootStats.macPanelPortrait(portraitBoot)))
             throw new AssertionError("effective panel override wins over portrait preference");
         slowBoot();
-        for (String flag : new String[]{"--phone-timing", "--phone-refresh-step"}) {
+        for (String flag : new String[]{"--phone-timing", "--phone-refresh-step", "--phone-paired-clock"}) {
             if (!BootStats.requestsGpu(java.util.Arrays.asList("ikernel", flag, "--gpu", "socket"))
                     || !"always".equals(BootStats.dynamicIslandOverride(
                             java.util.Arrays.asList(flag, "--dynamic-island", "always"))))

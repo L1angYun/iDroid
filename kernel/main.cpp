@@ -140,7 +140,7 @@ void usage() {
   fprintf(stderr,
           "usage: ikernel --check-phone-cpu\n"
           "       ikernel --root DIR [--direct-lookup] [--log trap,missing,load,vm,path] [-e KEY=VALUE]... "
-          "[--device-model MODEL] [--phone-display WxH@SCALE] [--phone-timing] [--phone-refresh-step] [--dynamic-island activities|always] [--panel-port N] [--panel-socket PATH] [--audio-socket PATH] [--panel WxH[@PPI]] [--touch-rotate DEG] [--refresh HZ] [--glass-lead US] [--home-cores] [--adaptive-phase] [--no-frame-pace] [--serial SERIAL] [--sileo] [--tweaks] [--gpu SOCKET | --gpu-record FILE] [--gpu-not PROGRAM]... [--gpu-only PROGRAM]... "
+          "[--device-model MODEL] [--phone-display WxH@SCALE] [--phone-timing] [--phone-refresh-step] [--phone-paired-clock] [--dynamic-island activities|always] [--panel-port N] [--panel-socket PATH] [--audio-socket PATH] [--panel WxH[@PPI]] [--touch-rotate DEG] [--refresh HZ] [--glass-lead US] [--home-cores] [--adaptive-phase] [--no-frame-pace] [--serial SERIAL] [--sileo] [--tweaks] [--gpu SOCKET | --gpu-record FILE] [--gpu-not PROGRAM]... [--gpu-only PROGRAM]... "
           "[--bluetooth-socket PATH] [--carplay-bluetooth] [--carplay] [--casefold-volume PATH] "
           "[--scratch DIR] [--pacga-trap] [--rcv-spin US] [--battery-socket PATH] [--torch-socket PATH] [--wifi-socket PATH] "
           "[--gamepad SLOT VID PID FLAGS UUID NAME]... [--keyboard SLOT VID PID FLAGS UUID NAME]... [--mouse SLOT VID PID FLAGS UUID NAME]... "
@@ -148,6 +148,16 @@ void usage() {
           "[--avc-decoder] [--hevc-decoder] [--vp9-decoder] [--av1-decoder] "
           "/guest/program [args...]\n");
   exit(2);
+}
+
+// D93AP on 24C101 uses two animation ticks per frame on this panel.
+// Only the compositor clock changes. The panel rate, Mach intervals,
+// GPU pacing and reports of actual presentation times stay in panel units.
+int animation_clock(int hz, bool paired, const identity::Identity& model) {
+  if (paired && hz == 120 && !strcmp(model.machine, "iPhone17,1") &&
+      !strcmp(model.board, "D93AP") && !strcmp(model.os_build, "24C101"))
+    return 2 * hz;
+  return hz;
 }
 
 uint32_t parse_log(const char* s) {
@@ -200,6 +210,8 @@ int main(int argc, char** argv) {
   int first_pid = -1;
   bool sileo_enabled = false;
   bool home_placement = false;
+  bool paired_clock = false;
+  bool explicit_refresh = false;
   const char* envs[64];
   int nenv = 0;
   envs[nenv++] = "PATH=/usr/bin:/bin:/usr/sbin:/sbin";
@@ -243,6 +255,7 @@ int main(int argc, char** argv) {
     else if (!strcmp(argv[i], "--phone-display") && i + 1 < argc) display = argv[++i];
     else if (!strcmp(argv[i], "--phone-timing")) iokit::g_phone_timing = true;
     else if (!strcmp(argv[i], "--phone-refresh-step")) iokit::g_phone_refresh_step = true;
+    else if (!strcmp(argv[i], "--phone-paired-clock")) paired_clock = true;
     else if (!strcmp(argv[i], "--dynamic-island") && i + 1 < argc) {
       const char* how = argv[++i];
       if (strcmp(how, "always") && strcmp(how, "activities")) usage();
@@ -295,18 +308,11 @@ int main(int argc, char** argv) {
     }
     else if (!strcmp(argv[i], "--serial") && i + 1 < argc) iokit::set_serial(argv[++i]);
     else if (!strcmp(argv[i], "--refresh") && i + 1 < argc) {
-      // The panel's refresh rate. The framebuffer here reports no timing of its own, so Core
-      // Animation takes its display's beat from its default (60 a second) or from this
-      // variable of its render server's environment; its clients learn the rate from the
-      // server. Where the screen tells when each swap was on the glass, the beat keeps this
-      // rate and takes the screen's phase and exact period (kernel/iokit.cpp, the display's
-      // frame info).
+      // Use the last valid panel rate, regardless of the order of clock options.
       const int hz = atoi(argv[++i]);
-      static char beat[40];
       if (hz >= 10 && hz <= 240) {
         hostlink::g_refresh_hz = hz;
-        snprintf(beat, sizeof beat, "CA_HEARTBEAT_RATE=%d", hz);
-        proc::g_panel_env = beat;
+        explicit_refresh = true;
       }
     }
     else if (!strcmp(argv[i], "--glass-lead") && i + 1 < argc) iokit::g_glass_lead_us = atoi(argv[++i]);
@@ -369,6 +375,15 @@ int main(int argc, char** argv) {
     if (g_carplay) bluetooth::wireless_iap = true;
   }
   if (device_model && !identity::configure_device_model(device_model)) usage();
+  if (explicit_refresh) {
+    static char beat[40];
+    int hz = hostlink::g_refresh_hz;
+    if (identity::phone() && !identity::model_overridden() &&
+        !scratch && !strcmp(program, "/sbin/launchd"))
+      hz = animation_clock(hz, paired_clock, identity::get());
+    snprintf(beat, sizeof beat, "CA_HEARTBEAT_RATE=%d", hz);
+    proc::g_panel_env = beat;
+  }
   if (display) {
     if (!identity::configure_display(display)) usage();
     // 和 --panel 共用显示时序更新，避免缩放后仍上报固件的原始尺寸。

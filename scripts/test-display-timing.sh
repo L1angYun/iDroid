@@ -33,7 +33,7 @@ select_mode() {
     # The panel, IOKit, and the display link request stay at 120 Hz. The
     # D93 client reported two Core Animation ticks per frame. Check that
     # hypothesis only in a disposable guest, with the actual readback below.
-    if [[ $1 == paired ]]; then beat=240; opts+=(--system-env "CA_HEARTBEAT_RATE=$beat"); fi
+    if [[ $1 == paired ]]; then beat=240; opts+=(--phone-paired-clock); fi
     if [[ $1 == timing || $1 == both ]]; then mode=1; opts+=(--phone-timing); fi
     if [[ $1 == step || $1 == both ]]; then step=1; opts+=(--phone-refresh-step); fi
 }
@@ -84,6 +84,13 @@ for variant in "${variants[@]}"; do
         echo "::error::Incomplete SpringBoard timing sample for $variant (exit $status)"
         grep -E '^(ikernel: |unshare: |setpriv: )' "$log" | cut -c1-150 | tail -12 || :
         failed=1
+    elif [[ $variant == paired ]]; then
+        for expected in '^screen_max=120 ' '^display_currentMode=120$' '^display_preferredMode=120$' '^display_minimumFrameDuration=2$'; do
+            if ! grep -qE "$expected" "$report"; then
+                echo "::error::Missing paired-clock mode readback: $expected"
+                failed=1
+            fi
+        done
     fi
 done
 exit "$failed"
