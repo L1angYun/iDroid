@@ -5,6 +5,8 @@ package dev.idroid.panel;
 final class PhoneDisplay {
     static final String PREFS = "phone-display", WIDTH = "points", SCALE = "scale";
     static final String PIXEL_PERFECT = "pixel-perfect", IMMERSIVE = "immersive";
+    static final String REDUCE_TRANSPARENCY = "reduce-transparency";
+    static final boolean DEFAULT_REDUCE_TRANSPARENCY = false;
     static final float TALL_MAX = 5f / 2;
     static final int AUTO = -1, IPHONE_14 = -2, IPHONE_16_PRO = 402, IPHONE_18_PRO_MAX = 440;
     static final int DEFAULT = 0;  // No stored width. Resolve against the actual panel.

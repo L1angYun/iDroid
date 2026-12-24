@@ -17,7 +17,7 @@ import java.util.Locale;
 
 /**
  * This device's languages, region, clock format, appearance and text size, motion
- * and bold text settings for iOS, and Reduce Transparency where the CPU draws it, before
+ * and bold text settings for iOS, and the rendering preference for Reduce Transparency before
  * each boot: `fwprep locale` (tools/fwprep/locale.go) writes the ones Android has changed
  * since it last wrote them, so a choice made in iOS's own Settings stays until Android's
  * changes. Without it iOS runs on UTC, in US English.
@@ -83,15 +83,13 @@ final class Locales {
     }
 
     /**
-     * iOS's Reduce Transparency where this boot draws on the CPU (`cpu`), undone back on the
-     * GPU: on the CPU each blur and glass material behind the Dock, folders, Control Center,
-     * notifications and the keyboard is drawn pixel by pixel. Not Android's setting, and known
-     * only once the GPU's host has started, after apply() ran beside it: `fwprep locale` again
-     * for it alone, only where its stamp says otherwise (as fwprep itself decides: a "no" is
-     * written only over a "yes" of this), so most boots start no process for it. Like the rest
-     * it can be turned off in iOS's Settings, and stays off.
+     * Request iOS's Reduce Transparency for CPU rendering or when chosen for the phone GPU.
+     * This cuts blur and glass work behind the Dock, folders, Control Center, notifications
+     * and the keyboard. The renderer is known only after GPU startup, alongside apply().
+     * Invoke fwprep again only if its stamp needs a change. Clear a previous request
+     * only when we made it, and respect edits made in iOS between identical boots.
      */
-    static void reduceTransparency(Context c, File root, boolean cpu) {
+    static void reduceTransparency(Context c, File root, boolean reduce) {
         File fwprep = new File(c.getApplicationInfo().nativeLibraryDir, "libfwprep.so");
         if (!fwprep.exists()) return;
         String last = "";
@@ -102,8 +100,8 @@ final class Locales {
         } catch (IOException | org.json.JSONException e) {
             // No stamp yet, or one fwprep will write again.
         }
-        String want = cpu ? "yes" : "no";
-        if (want.equals(last) || !cpu && !"yes".equals(last)) return;
+        String want = reduce ? "yes" : "no";
+        if (want.equals(last) || !reduce && !"yes".equals(last)) return;
         List<String> cmd = new ArrayList<>();
         java.util.Collections.addAll(cmd, fwprep.getPath(), "locale", "-root", root.getPath(),
                 "-reducetransparency", want);

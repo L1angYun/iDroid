@@ -1590,6 +1590,10 @@ public final class SettingsActivity extends Activity {
                     v -> chooseDisplay(prefs, display, true));
             row(screen, getString(R.string.phone_quality), qualityLabel(display),
                     v -> chooseDisplay(prefs, display, false));
+            ui.switchRow(screen, getString(R.string.phone_reduce_transparency),
+                    getString(R.string.phone_reduce_transparency_detail),
+                    prefs.getBoolean(PhoneDisplay.REDUCE_TRANSPARENCY, PhoneDisplay.DEFAULT_REDUCE_TRANSPARENCY),
+                    (button, checked) -> prefs.edit().putBoolean(PhoneDisplay.REDUCE_TRANSPARENCY, checked).apply());
             ui.switchRow(screen, getString(R.string.phone_immersive),
                     getString(R.string.phone_immersive_detail),
                     prefs.getBoolean(PhoneDisplay.IMMERSIVE, false),

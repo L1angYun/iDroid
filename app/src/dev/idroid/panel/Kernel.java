@@ -205,10 +205,13 @@ final class Kernel {
         boolean sileoSetting = !safe && device == Device.PHONE
                 && panelPrefs.getBoolean(SileoBootstrap.ENABLED + profile.model, false);
         PhoneDisplay display = null, lighter = null;
+        boolean reduceTransparency = false;
         String macPanelSpec = null;
         if (device == Device.PHONE) {
             android.content.SharedPreferences prefs = c.getSharedPreferences(PhoneDisplay.PREFS, Context.MODE_PRIVATE);
             int quality = prefs.getInt(PhoneDisplay.SCALE, 3);
+            reduceTransparency = prefs.getBoolean(PhoneDisplay.REDUCE_TRANSPARENCY,
+                    PhoneDisplay.DEFAULT_REDUCE_TRANSPARENCY);
             int points = prefs.getInt(PhoneDisplay.WIDTH, PhoneDisplay.DEFAULT);
             try {
                 display = Device.phoneDisplay(c, points, quality).effective(extra);
@@ -346,7 +349,7 @@ final class Kernel {
         int beforeExtra = cmd.size();
         cmd.addAll(extra);
         boolean requestsGpu = BootStats.requestsGpu(cmd);
-        if (device.ios()) Locales.reduceTransparency(c, root, cpuDisplay);
+        if (device.ios()) Locales.reduceTransparency(c, root, cpuDisplay || reduceTransparency);
         if (program.isEmpty()) cmd.add("/sbin/launchd"); else cmd.addAll(program);
         File ended = new File(home, "ikernel.reboot");
         ended.delete();  // what an earlier system said as it ended

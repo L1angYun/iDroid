@@ -4,6 +4,8 @@
     <string name="display_next_boot">下次在 iPhone 上启动时生效。</string>
     <string name="phone_zoom">界面大小</string>
     <string name="phone_quality">渲染质量</string>
+    <string name="phone_reduce_transparency">减少透明效果</string>
+    <string name="phone_reduce_transparency_detail">降低 iOS 背景的透明度，减轻 GPU 负担。下次启动 iPhone 时生效。使用 CPU 渲染时默认开启。</string>
     <string name="phone_quality_no_clock">状态栏不显示时间</string>
     <string name="phone_immersive">沉浸式显示</string>
     <string name="phone_immersive_detail">在比例超过 21:9 的屏幕上增加界面高度，最高支持 22.5:9。以 iPhone 机型命名的预设保持固定尺寸，可能留有黑边。逐像素显示仍会将画面按 1:1 居中显示。下次在 iPhone 上启动时生效。</string>
