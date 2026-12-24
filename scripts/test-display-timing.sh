@@ -95,11 +95,17 @@ for variant in "${variants[@]}"; do
         failed=1
     elif [[ $variant == paired ]]; then
         if grep -qs '^availability=.* available=1 ' "$report"; then
-            echo "::error::Biometrics unexpectedly available on an empty guest"
+            echo "::error::An authentication policy was unexpectedly available on an empty guest"
             failed=1
-        elif ! grep -qs '^availability=2 ' "$report"; then
-            echo "::warning::The biometric capability check did not finish both queries"
         fi
+        for policy in biometric owner; do
+            for probe in 1 2; do
+                if ! grep -qE "^availability=$probe available=0 .* policy=$policy$" "$report"; then
+                    echo "::error::Missing capability result for $policy, attempt $probe"
+                    failed=1
+                fi
+            done
+        done
         for expected in '^screen_max=120 ' '^display_currentMode=120$' '^display_preferredMode=120$' '^display_minimumFrameDuration=2$'; do
             if ! grep -qE "$expected" "$report"; then
                 echo "::error::Missing paired-clock mode readback: $expected"

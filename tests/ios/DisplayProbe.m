@@ -22,13 +22,19 @@ static void availability(void) {
     if (!profile || strcmp(profile, "paired")) return;
     dispatch_group_t group = dispatch_group_create();
     dispatch_group_async(group, dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        for (unsigned attempt = 1; attempt <= 2; ++attempt) {
+        // Keep the first two biometric samples comparable to previous runs.
+        // The general policy can report no passcode even when biometric-only
+        // reports a sensor type and no enrolled face. Neither UI nor secrets
+        // are involved in these capability queries.
+        for (unsigned sample = 0; sample < 4; ++sample) {
             @autoreleasepool {
+                const BOOL owner = sample >= 2;
+                const LAPolicy policy = owner ? LAPolicyDeviceOwnerAuthentication
+                                              : LAPolicyDeviceOwnerAuthenticationWithBiometrics;
                 double start = CACurrentMediaTime();
                 LAContext *context = [LAContext new];
                 NSError *error = nil;
-                BOOL available = [context canEvaluatePolicy:LAPolicyDeviceOwnerAuthenticationWithBiometrics
-                                                      error:&error];
+                BOOL available = [context canEvaluatePolicy:policy error:&error];
                 NSInteger type = context.biometryType;
                 double ms = (CACurrentMediaTime() - start) * 1000;
                 const char *reason = "other";
@@ -40,9 +46,9 @@ static void availability(void) {
                 }
                 FILE *file = fopen(report, "a");
                 if (!file) return;
-                fprintf(file, "availability=%u available=%d type=%ld code=%ld ms=%.1f face_id=%d reason=%s\n",
-                        attempt, (int)available, (long)type, (long)error.code, ms,
-                        (int)(type == LABiometryTypeFaceID), reason);
+                fprintf(file, "availability=%u available=%d type=%ld code=%ld ms=%.1f face_id=%d reason=%s policy=%s\n",
+                        1 + sample % 2, (int)available, (long)type, (long)error.code, ms,
+                        (int)(type == LABiometryTypeFaceID), reason, owner ? "owner" : "biometric");
                 fclose(file);
             }
         }
