@@ -22,9 +22,18 @@ kernel=("$PWD/build/android/ikernel" --root "$root" --panel-port 0
         --phone-display 1200x2608@3 --refresh 120)
 
 variants=(baseline timing step both)
+if [[ ${DISPLAY_CLOCK:-} == true ]]; then
+    grep -Fxq board=D93AP "$root/System/Library/Caches/idroid/identity"
+    variants=(baseline paired)
+fi
 select_mode() {
     mode=0; step=0
+    beat=120
     opts=()
+    # The panel, IOKit, and the display link request stay at 120 Hz. The
+    # D93 client reported two Core Animation ticks per frame. Check that
+    # hypothesis only in a disposable guest, with the actual readback below.
+    if [[ $1 == paired ]]; then beat=240; opts+=(--system-env "CA_HEARTBEAT_RATE=$beat"); fi
     if [[ $1 == timing || $1 == both ]]; then mode=1; opts+=(--phone-timing); fi
     if [[ $1 == step || $1 == both ]]; then step=1; opts+=(--phone-refresh-step); fi
 }
@@ -64,12 +73,13 @@ for variant in "${variants[@]}"; do
         done
         exit 124
       ' _ "$report" "${kernel[@]}" "${opts[@]}" --log frames --system-env CA_DISABLE_ASYNCHRONOUS=1 \
-      --only SpringBoard --guest-env "DYLD_INSERT_LIBRARIES=/usr/libexec/$probe" /sbin/launchd >"$log" 2>&1 || status=$?
+      --only SpringBoard --guest-env IDROID_PROBE_PANEL_HZ=120 \
+      --guest-env "DYLD_INSERT_LIBRARIES=/usr/libexec/$probe" /sbin/launchd >"$log" 2>&1 || status=$?
     grep -oE 'display query: [A-Za-z0-9 ,]+' "$log" | sort -u || :
     if [[ -s $report ]]; then
         grep -E '^(ready$|heartbeat=|screen_max=|display_[A-Za-z]+=|request=)' "$report" | head -25 || :
     fi
-    if [[ $status != 0 ]] || ! grep -qs '^heartbeat=120 ' "$report" || ! grep -qs '^screen_max=' "$report" ||
+    if [[ $status != 0 ]] || ! grep -qs "^heartbeat=$beat " "$report" || ! grep -qs '^screen_max=' "$report" ||
        ! grep -qs '^request=default ' "$report" || ! grep -qs '^request=peak ' "$report"; then
         echo "::error::Incomplete SpringBoard timing sample for $variant (exit $status)"
         grep -E '^(ikernel: |unshare: |setpriv: )' "$log" | cut -c1-150 | tail -12 || :

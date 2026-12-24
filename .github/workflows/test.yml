@@ -51,9 +51,13 @@ on:
         description: Check the four guest display modes on the two arm64e phone builds
         type: boolean
         default: false
+      display_clock:
+        description: Compare one and two Core Animation ticks per panel refresh on iPhone 16 Pro only
+        type: boolean
+        default: false
 
 concurrency:
-  group: test-${{ github.ref }}
+  group: test-${{ github.ref }}${{ (inputs.display_clock || contains(github.event.head_commit.message, '[display-clock]')) && '-clock' || '' }}
   cancel-in-progress: true
 
 permissions:
@@ -79,6 +83,7 @@ jobs:
       gpu_perf: ${{ steps.filter.outputs.gpu_perf }}
       host_py: ${{ steps.filter.outputs.host_py }}
       phone: ${{ steps.filter.outputs.phone }}
+      clock: ${{ steps.filter.outputs.clock }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -86,6 +91,7 @@ jobs:
       - id: filter
         env:
           DISPLAY_CHECK: ${{ inputs.display_check || contains(github.event.head_commit.message, '[display-check]') }}
+          DISPLAY_CLOCK: ${{ inputs.display_clock || contains(github.event.head_commit.message, '[display-clock]') }}
         run: |
           all() {
             for k in guest bench host fwprep scripts android bash32 gpu_perf host_py; do
@@ -98,7 +104,9 @@ jobs:
           # Exercise installation and the guest's own newfs_apfs on ARM Linux.
           if [[ "$GITHUB_REF" == refs/heads/iphone18pm-* ]]; then
             printf 'android=true\nfwprep=true\n' >> "$GITHUB_OUTPUT"
-            if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || "$DISPLAY_CHECK" == true ]] || ! git diff --quiet HEAD^ HEAD -- \
+            if [[ "$DISPLAY_CLOCK" == true ]]; then
+              printf 'clock=true\nphone=true\n' >> "$GITHUB_OUTPUT"
+            elif [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || "$DISPLAY_CHECK" == true ]] || ! git diff --quiet HEAD^ HEAD -- \
                 .github/workflows/test.yml tools/fwprep kernel app/src/dev/idroid/panel/Device.java; then
               echo 'phone=true' >> "$GITHUB_OUTPUT"
             fi
@@ -388,7 +396,7 @@ jobs:
 
   display-client:
     needs: plan
-    if: needs.plan.outputs.phone == 'true' && (inputs.display_check || contains(github.event.head_commit.message, '[display-check]'))
+    if: needs.plan.outputs.phone == 'true' && (needs.plan.outputs.clock == 'true' || inputs.display_check || contains(github.event.head_commit.message, '[display-check]'))
     runs-on: macos-26-intel
     timeout-minutes: 8
     steps:
@@ -421,7 +429,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        phone: ['iPhone 16 Pro', 'iPhone 18 Pro Max', 'iPhone 14']
+        phone: ${{ fromJSON(needs.plan.outputs.clock == 'true' && '["iPhone 16 Pro"]' || '["iPhone 16 Pro","iPhone 18 Pro Max","iPhone 14"]') }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 40
     steps:
@@ -541,8 +549,10 @@ jobs:
         with:
           name: timing-client
           path: build/timing-client
-      - name: Verify all phone timing options inside the guest
+      - name: Verify phone timing inside the guest
         if: needs.display-client.result == 'success' && matrix.phone != 'iPhone 18 Pro Max'
+        env:
+          DISPLAY_CLOCK: ${{ needs.plan.outputs.clock }}
         run: bash scripts/test-display-timing.sh
       - name: Locate shared caches after a failed install
         if: failure()

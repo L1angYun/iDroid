@@ -20,7 +20,7 @@ static void timing(FILE *file) {
     if (![cls respondsToSelector:main]) return;
     id (*get)(id, SEL) = (void *)[cls methodForSelector:main];
     id display = get(cls, main);
-    for (NSString *key in @[@"minimumFrameDuration", @"maximumFrameDuration",
+    for (NSString *key in @[@"heartbeatRate", @"hardwareRefreshRate", @"minimumFrameDuration", @"maximumFrameDuration",
              @"minimumRefreshInterval", @"maximumRefreshInterval", @"refreshRate",
              @"maximumRefreshRate", @"preferredFrameRate", @"allowsVariableRefreshRate"]) {
         if (![display respondsToSelector:NSSelectorFromString(key)]) continue;
@@ -30,6 +30,17 @@ static void timing(FILE *file) {
                 fprintf(file, "display_%s=%.9g\n", key.UTF8String, [value doubleValue]);
         } @catch (NSException *exception) {
             // Some attributes have no KVC accessor.
+        }
+    }
+    for (NSString *key in @[@"currentMode", @"preferredMode"]) {
+        if (![display respondsToSelector:NSSelectorFromString(key)]) continue;
+        @try {
+            id mode = [display valueForKey:key];
+            id rate = [mode valueForKey:@"refreshRate"];
+            if ([rate isKindOfClass:NSNumber.class])
+                fprintf(file, "display_%s=%.9g\n", key.UTF8String, [rate doubleValue]);
+        } @catch (NSException *exception) {
+            // A built-in panel may not advertise a selectable mode.
         }
     }
 }
@@ -59,7 +70,8 @@ static void timing(FILE *file) {
     self.count = 0;
     self.phase++;
     if (self.phase == 3) {
-        const char *rate = getenv("CA_HEARTBEAT_RATE");
+        const char *rate = getenv("IDROID_PROBE_PANEL_HZ");
+        if (!rate) rate = getenv("CA_HEARTBEAT_RATE");
         float hz = rate ? (float)atoi(rate) : (float)UIScreen.mainScreen.maximumFramesPerSecond;
         if (hz >= 10 && hz <= 240) link.preferredFrameRateRange = CAFrameRateRangeMake(hz, hz, hz);
     }
