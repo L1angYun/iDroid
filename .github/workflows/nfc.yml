@@ -28,7 +28,7 @@ jobs:
           c++ -std=gnu++20 -Wall -Wextra -Werror tests/host/nfcclienttest.cpp -o "$RUNNER_TEMP/nfcclient"
           "$RUNNER_TEMP/nfcclient"
   ndef:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
