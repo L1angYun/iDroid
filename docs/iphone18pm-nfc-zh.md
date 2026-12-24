@@ -58,6 +58,24 @@
 
 兼容模式下，每帧 2 个周期共 8.33 毫秒。面板仍按 120 Hz 请求，GPU 仍按原始时间戳反馈。真机需分别核对 Rate B 的回调、桌面滑动和 SurfaceFlinger 的实际呈现时间。
 
+### 反复打开应用和返回桌面
+
+120 Hz 表示屏幕每 8.33 毫秒有一次刷新机会。应用或合成器错过提交时机，缩放动画仍会停顿。[MapleDroid 的二开记录](https://github.com/FengQiuFQ/MapleDroid-Next/issues/4#issuecomment-7765896611)在抬手约 300 毫秒后测到 66.43 毫秒的上屏间隔。[连续五次打开的记录](https://github.com/FengQiuFQ/MapleDroid-Next/issues/8#issuecomment-7721813208)也出现了没有慢管线创建的长帧。这些是其他设备的数据。
+
+参考 [MapleDroid #255](https://github.com/FengQiuFQ/MapleDroid-Next/pull/255)，本分支在 Vulkan 创建缓冲区并查询内存要求后，再检查一次整块私有纹理的空闲范围。若上一帧刚归还了合适的显存，则释放未绑定的备用缓冲区并复用原来的显存。这个改动不增加常驻缓存，不调低效果、分辨率或刷新率。
+
+在 Windows Vulkan 的 NVIDIA 和 Intel 显卡上，构造纹理恰好在这段时间归还的情况。修复前 NVIDIA 首轮多分配 16 MiB。修复后每块显卡各做 32 次 16 MiB 和 32 次 23.125 MiB 交接，均复用了原缓冲区。测试只覆盖这段时序，未测量小米的动画流畅度。
+
+扩展测试使用 Windows Vulkan 驱动，未启用 Khronos 验证层。NVIDIA 单独运行的 45 项测试全部通过。两块显卡一起测试时，Intel 核显有两项缓冲区清零相关的计算测试报 `DeviceLost`。在应用本补丁前的图形库上单独复测这两项也得到相同错误。
+
+复测时固定亮度、刷新设置和同一应用，先预热一次，再交替打开「设置」和回到桌面。分别记录连续操作和每轮静置 3 秒两组。用 `--log frames` 记录的单次转场范围可交给下面的命令，替换起止编号即可。
+
+```sh
+python3 gpu/perf/cadence.py ikernel.log --first 100 --last 200 --hitches-ms 25
+```
+
+输出对齐同一对换帧编号的屏幕呈现、提交和目标间隔。只在各自时钟内求差，缺失或倒退的时间戳标为未知。25 毫秒用于筛选报告，运行时帧率不受它影响。截取单次转场时排除静止桌面。不要将所有卡顿归因于显存分配。
+
 ### 游戏画面
 
 若三维物体只显示黑色轮廓，请检查 `gpu-host.log` 是否出现 `Draw-AttachmentRead-DepthStencil`。旧版图形组件会拒绝部分同时用作深度附件和只读采样源的纹理。当前版本包含[只读深度采样支持](https://github.com/steelbrain/metal2vulkan/commit/b030dff1e4c9f8907caefc5f976a83980a88388b)。构建时让 GPU 主程序、运行库、着色器编译器和 Metal 包全部使用本分支锁定的源码和补丁。仅替换 Android 界面和内核仍会保留旧图形组件的问题。
@@ -79,6 +97,12 @@
 在小米 17 Pro Max 的 24C101 上，进入「设置 → 面容 ID 与密码 → 设置面容 ID」后，设置页可能暂时无响应。实测等待后可以看到原生的「如何设置面容 ID」引导页。点「现在开始」后，系统先提示不可用，随后显示黑色取景框，可能挡住部分提示。没有观察到前置相机画面，不能据此判定录入已启动。
 
 iDroid 可以显示 iOS 锁屏。当前运行环境没有可用的客体密码、原深感摄像头和苹果安全隔区认证链路，不能完成面容注册或验证。安卓应用窗口的人脸锁也无法给 iOS 应用提供面容 ID。
+
+保留 iOS 设置原生入口和真实的认证结果。按需启用 `--log availability` 可以观察设置、认证和相机进程的启动、部分 IOKit 服务匹配情况及普通前摄请求。时间相对各进程启动计算。匹配到服务只表示注册表里有对应条目，前摄请求也不能证明有画面。此项默认关闭，只记录固定标签和耗时。检查面容设置时不要同时开启通用的 `trap` 或 `missing` 日志。
+
+在 [D93AP 24C101 隔离启动测试](https://github.com/L1angYun/iDroid/actions/runs/51535566958/job/159272477455)中，`coreauthd`、`biometrickitd` 和 `cameracaptured` 均已启动。`biometrickitd` 启动约 5.66 秒后有一次查询未匹配到名称含 `Pearl` 的服务。这里记录的是查询发生的时间，不能据此推断查询本身耗时 5.66 秒。SpringBoard 两次查询都得到 `LABiometryTypeFaceID` 和 `LAErrorBiometryNotEnrolled`，耗时 57.0 和 16.4 毫秒。测试没有进入设置录入流程，也没有启动相机采集。它能确认系统识别的类型和一次缺失的服务，无法单独确定手机上黑框的原因。
+
+[苹果说明](https://support.apple.com/zh-cn/102381)介绍了深度图、红外图像和安全隔区的作用。[FruitFrame](https://github.com/Aether72cor/FruitFrame/blob/main/README.md#L100) 通过安卓前摄实现二维比对。本分支没有采用这条路径。
 
 ## 在第三方应用中读取 NFC 标签
 
