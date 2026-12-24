@@ -148,6 +148,15 @@ bool sync_mobilegestalt_mode(const char* root, unsigned width, unsigned height, 
 
 bool configure_display(const char* spec) {
   if (!phone()) return false;
+  // PhoneDisplay's full-panel mode is even in pixels, not in logical points.
+  // Keep the exception exact so arbitrary heights cannot enter the guest.
+  if (!strcmp(spec, "1200x2608@3")) {
+    g_id.panel_width = 1200;
+    g_id.panel_height = 2608;
+    g_id.panel_ppi = 460;
+    g_scale = 3;
+    return true;
+  }
   // PhoneDisplay rounds to even points from the stock aspect through 21:9, or 22.5:9
   // when the app's Immersive setting is on. Its WIDTHS are these
   // (PhoneDisplayTest and tests/host/identitytest.cpp check both sides).

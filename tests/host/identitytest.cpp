@@ -230,7 +230,16 @@ int main() {
     }
   }
 
+  expect("1200x2608@3", true);
+  if (identity::get().panel_width != 1200 || identity::get().panel_height != 2608 ||
+      identity::display_scale() != 3) {
+    fprintf(stderr, "FAIL full 1200 x 2608 panel\n");
+    ++failures;
+  }
   // What PhoneDisplay never makes.
+  expect("1200x2608@2", false);
+  expect("1200x2610@3", false);
+  expect("1200x2608@3junk", false);
   expect("1320x2856@3", false);   // the 440 pt preset is fixed
   expect("1080x2340@4", false);   // no 4x
   expect("1083x2340@3", false);   // not a width it offers

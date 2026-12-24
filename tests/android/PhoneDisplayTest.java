@@ -4,6 +4,7 @@ package dev.idroid.panel;
 public final class PhoneDisplayTest {
     public static void main(String[] args) throws Exception {
         navigationBar();
+        fullPanel();
         // A 1488 x 2266 panel fitted in a 2400 x 1080 view spans x = 378..2022.
         // With a portrait surface those edges must both fit inside its 1080 pixels.
         float shortAxis = PhoneDisplay.surfaceScale(2400, 1080);
@@ -222,6 +223,28 @@ public final class PhoneDisplayTest {
             throw new AssertionError("touches at the host rim reach the frame edge");
         if (PhoneDisplay.snapToHostRim(2613, 2712, 3, 2709, band) != 2613)
             throw new AssertionError("the band starts at the host edge with thin black bars");
+    }
+
+    private static void fullPanel() {
+        for (int firmware : new int[]{390, 440}) {
+            int choice = PhoneDisplay.defaultWidth(1200, 2608, firmware);
+            if (choice != PhoneDisplay.AUTO || PhoneDisplay.defaultWidth(1200, 2670, firmware) != firmware
+                    || PhoneDisplay.defaultWidth(0, 0, firmware) != firmware)
+                throw new AssertionError("display default");
+            PhoneDisplay display = new PhoneDisplay(choice, 3, false, 1200, 2608);
+            if (display.points != 400 || !display.spec().equals("1200x2608@3")
+                    || !display.nativeFit() || display.autoFit() != PhoneDisplay.AutoFit.NATIVE)
+                throw new AssertionError(display.spec());
+            PhoneDisplay override = new PhoneDisplay(firmware, 3).effective(
+                    java.util.Arrays.asList("--phone-display", display.spec()));
+            if (!override.spec().equals(display.spec())) throw new AssertionError("display override");
+            PhoneDisplay manual = new PhoneDisplay(firmware, 3, false, 1200, 2608);
+            if (manual.width != firmware * 3) throw new AssertionError("manual choice");
+        }
+        PhoneDisplay saver = new PhoneDisplay(PhoneDisplay.AUTO, PhoneDisplay.AUTO, true, 1200, 2608);
+        PhoneDisplay nav = new PhoneDisplay(PhoneDisplay.AUTO, 3, false, 1200, 2608, 96);
+        if (saver.scale != 2 || saver.points != 390 || saver.nativeFit() || nav.points != 390 || nav.nativeFit())
+            throw new AssertionError("saver or navigation bar");
     }
 
     private static void navigationBar() {

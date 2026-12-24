@@ -10,6 +10,12 @@
 - iPhone 14 和 iPhone 18 Pro Max 共用一个安装位置，已有系统不会自动升级。请先备份重要数据。自编译 APK 和上游 APK 的签名通常不同，直接卸载原应用会清除应用数据。
 - 在首次设置中选择 iPhone。可在线下载所需部分（约 12.86 GB），也可选择[完整的 Apple IPSW](https://updates.cdn-apple.com/2026FallFCS/0c005b40-e91c-4d78-a2d3-0f4a00b8c40e/iPhone19,2,iPhone19,3,iPhone19,7_27.3.1_24C101_Restore.ipsw)（约 14.08 GB）。本地安装首次运行时仍可能需要联网。
 
+## 小米 17 Pro Max
+
+在一台搭载 SM8850 的小米 17 Pro Max（HyperOS 4、Android 17）上，原生指令测试分别返回 `CSSC=unsupported` 和 `PAuth_LR=unsupported`。在这台设备上，请在设备检查页选择「改用 iPhone 14」。这会使用较早的 iOS 27.2.1 固件，保留 NFC 读取功能。iPhone 14 的灵动岛是可选的界面适配，固件本身使用刘海屏布局。
+
+1200 × 2608 的全屏面板默认按自动宽度、3× 渲染。若保存过手动设置，想使用这套配置时请将显示缩放切回「自动」。保留安卓导航栏或选择 2× 渲染时，应用会重新计算可用区域。系统驱动的 Adreno 840 已通过 GPU 初始化测试。实际帧率由系统和省电设置共同决定。
+
 ## 读取标签
 
 1. 在安卓系统中打开 NFC，解锁手机，让 iDroid 在前台全屏运行。

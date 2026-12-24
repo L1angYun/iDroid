@@ -254,6 +254,8 @@ enum Device {
         int h = mode == null ? 0 : mode.getPhysicalHeight();
         android.os.PowerManager power = c.getSystemService(android.os.PowerManager.class);
         int longSide = Math.max(w, h);
+        if (points == PhoneDisplay.DEFAULT)
+            points = PhoneDisplay.defaultWidth(Math.min(w, h), longSide, PHONE.profile(c).panelWidth / 3);
         int navigation = 0;
         if (mode != null && android.os.Build.VERSION.SDK_INT >= 30
                 && c.getSharedPreferences("panel", Context.MODE_PRIVATE).getBoolean(MainActivity.NAV_BAR, false)) {

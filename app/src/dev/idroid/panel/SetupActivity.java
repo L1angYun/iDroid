@@ -64,7 +64,7 @@ public final class SetupActivity extends Activity {
     private TextView progressText, progressDetail;
     private String firmwareShape;
     private boolean checkingPhoneCpu;
-    private Integer phoneCpuStatus;
+    private PhoneCpu phoneCpu;
     private boolean shownCleaning, shownStaging;
     /** A device chosen on the welcome step is being made the app's (Kernel.switchTo takes a moment). */
     private boolean switching;
@@ -356,6 +356,18 @@ public final class SetupActivity extends Activity {
             item(R.string.device_cpu, getString(R.string.device_cpu_emulated, cpu.emulated), AMBER);
         } else {
             item(R.string.device_cpu, getString(R.string.device_cpu_ok), GREEN);
+        }
+
+        if (missing == null && Device.current(this) == Device.PHONE && !Kernel.hasFirmware(this)) {
+            if (phoneCpu == null) {
+                checkPhoneCpu();
+            } else if (phoneCpu.missing != null && Device.firmware(this) == Device.PHONE) {
+                text(body, getString(R.string.phone_cpu_missing, phoneCpu.missing), 15, AMBER);
+                if (FirmwareDownload.have(this) == 0)
+                    button(body, getString(R.string.phone_use_legacy), v -> switchFirmware(true));
+            } else if (Device.firmware(this) == Device.LEGACY_PHONE) {
+                text(body, getString(R.string.phone_legacy_selected), 15, GREEN);
+            }
         }
 
         boolean kernel = Setup.kernelOk(cpu.pauth);
@@ -764,23 +776,11 @@ public final class SetupActivity extends Activity {
         checkingPhoneCpu = true;
         String kernel = getApplicationInfo().nativeLibraryDir + "/libikernel.so";
         new Thread(() -> {
-            int result = -1;
-            Process probe = null;
-            try {
-                probe = new ProcessBuilder(kernel, "--check-phone-cpu").start();
-                if (probe.waitFor(5, java.util.concurrent.TimeUnit.SECONDS)) result = probe.exitValue();
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-            } catch (java.io.IOException | RuntimeException ignored) {
-                // An unavailable probe is not proof that this phone is incompatible.
-            } finally {
-                if (probe != null && probe.isAlive()) probe.destroyForcibly();
-            }
-            final int status = result;
+            PhoneCpu result = PhoneCpu.check(kernel);
             main.post(() -> {
                 checkingPhoneCpu = false;
-                phoneCpuStatus = status;
-                if (!isDestroyed() && !isFinishing() && step == Step.FIRMWARE) render();
+                PhoneCpu.last = phoneCpu = result;
+                if (!isDestroyed() && !isFinishing() && (step == Step.DEVICE || step == Step.FIRMWARE)) render();
             });
         }, "Check iPhone CPU").start();
     }
@@ -807,17 +807,26 @@ public final class SetupActivity extends Activity {
         offerCleanup();
         if (!DownloadService.running() && !DownloadService.installing()) {
             if (device == Device.PHONE) {
-                if (phoneCpuStatus == null) {
+                if (phoneCpu == null) {
                     text(body, getText(R.string.phone_cpu_check), 15, GREY);
                     checkPhoneCpu();
                     return;
                 }
-                if (phoneCpuStatus == 1) {
-                    text(body, getText(R.string.phone_cpu_missing), 15, RED);
+                if (phoneCpu.missing != null) {
+                    text(body, getString(R.string.phone_cpu_missing, phoneCpu.missing), 15, RED);
                     if (FirmwareDownload.have(this) == 0)
                         button(body, getString(R.string.phone_use_legacy), v -> switchFirmware(true));
                     else button(body, getString(R.string.firmware_cancel), v -> cancelDownload());
                     return;
+                }
+                if (!phoneCpu.supported) {
+                    text(body, getText(R.string.phone_cpu_unknown), 15, AMBER);
+                    button(body, getString(R.string.retry), v -> {
+                        phoneCpu = null;
+                        render();
+                    });
+                    if (FirmwareDownload.have(this) == 0)
+                        button(body, getString(R.string.phone_use_legacy), v -> switchFirmware(true));
                 }
                 text(body, getText(R.string.firmware_phone_experimental), 15, AMBER);
             } else if (device == Device.LEGACY_PHONE && FirmwareDownload.have(this) == 0) {

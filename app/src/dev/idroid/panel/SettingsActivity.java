@@ -1582,8 +1582,7 @@ public final class SettingsActivity extends Activity {
         LinearLayout g;
         if (Device.current(this) == Device.PHONE) {
             android.content.SharedPreferences prefs = getSharedPreferences(PhoneDisplay.PREFS, MODE_PRIVATE);
-            int defaultPoints = current.profile(this).panelWidth / 3;
-            PhoneDisplay display = Device.phoneDisplay(this, prefs.getInt(PhoneDisplay.WIDTH, defaultPoints),
+            PhoneDisplay display = Device.phoneDisplay(this, prefs.getInt(PhoneDisplay.WIDTH, PhoneDisplay.DEFAULT),
                     prefs.getInt(PhoneDisplay.SCALE, 3));
             phoneDisplay = display;
             LinearLayout screen = group(getString(R.string.phone_display));
@@ -1596,7 +1595,7 @@ public final class SettingsActivity extends Activity {
                     prefs.getBoolean(PhoneDisplay.IMMERSIVE, false),
                     (button, checked) -> {
                         prefs.edit().putBoolean(PhoneDisplay.IMMERSIVE, checked).apply();
-                        hint = getString(R.string.phone_next_boot, defaultPoints);
+                        hint = getString(R.string.phone_next_boot, Device.phoneDisplay(this, PhoneDisplay.DEFAULT, 3).points);
                         render();
                     });
             // The default is worth knowing only while these still are; a choice just made says what it takes.
@@ -2581,7 +2580,7 @@ public final class SettingsActivity extends Activity {
         }
         ui.choose(getString(zoom ? R.string.phone_zoom : R.string.phone_quality), labels, checked, which -> {
             prefs.edit().putInt(zoom ? PhoneDisplay.WIDTH : PhoneDisplay.SCALE, choices[which]).apply();
-            hint = getString(R.string.phone_next_boot, Device.PHONE.profile(this).panelWidth / 3);
+            hint = getString(R.string.phone_next_boot, Device.phoneDisplay(this, PhoneDisplay.DEFAULT, 3).points);
             render();
         });
     }
@@ -3617,6 +3616,10 @@ public final class SettingsActivity extends Activity {
         s.append("- Android: ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append(")\n");
         s.append("- ROM: ").append(Build.DISPLAY).append('\n');
         s.append("- Kernel: ").append(Setup.kernelRelease()).append('\n');
+        s.append("- Host page size: ").append(android.system.Os.sysconf(android.system.OsConstants._SC_PAGESIZE)).append('\n');
+        PhoneCpu phoneCpu = PhoneCpu.last;
+        if (phoneCpu != null) s.append("- iPhone 18 Pro Max CPU: ").append(phoneCpu.supported
+                ? "supported" : phoneCpu.missing == null ? "unknown" : "missing " + phoneCpu.missing).append('\n');
         s.append("- Memory: ").append(Setup.bytes(Setup.totalMemory(c))).append('\n');
         Setup.CpuCheck cpu = Setup.checkCpu();
         String missing = cpu.missingRequired;

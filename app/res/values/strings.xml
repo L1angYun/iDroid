@@ -96,7 +96,9 @@
     <string name="firmware_body">%5$s %1$s (%2$s) for %3$s, from Apple\'s servers: %4$s to download, only the parts iDroid uses.</string>
     <string name="firmware_phone_experimental">iPhone 18 Pro Max support is experimental. Use a supported GPU. This image uses newer ARM instructions, so some phones may fail to install or boot it even if they pass the device check.</string>
     <string name="phone_cpu_check">Checking the ARM instructions required by this image…</string>
-    <string name="phone_cpu_missing">This processor cannot run the CSSC and PAuth_LR instruction set required by the iPhone 18 Pro Max firmware. The iPhone 14 image supports NFC tag reading too.</string>
+    <string name="phone_cpu_missing">This phone lacks the ARM features required by the iPhone 18 Pro Max firmware (%1$s). The iPhone 14 image also supports NFC tag reading.</string>
+    <string name="phone_cpu_unknown">The CPU check could not finish. Retry before downloading the image.</string>
+    <string name="phone_legacy_selected">iPhone 14 (iOS 27.2.1) selected</string>
     <string name="phone_use_legacy">Use iPhone 14 (iOS 27.2.1)</string>
     <string name="phone_use_current">Back to iPhone 18 Pro Max</string>
     <string name="firmware_installed">The firmware is installed.</string>

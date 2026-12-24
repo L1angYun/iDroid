@@ -64,38 +64,76 @@ bool g_carplay = false;
 
 namespace {
 
+enum class CpuFeature { Supported, Unsupported, Unknown };
+
 #ifdef __aarch64__
-// The arm64e_x1 phone needs CSSC and PAuth_LR. Keep both features local to this
-// leaf: Clang signs and authenticates its return using the PC and SP, while the
-// scalar ABS tests CSSC even in optimized builds.
-__attribute__((noinline, target("cssc,pauth,pauth-lr,branch-protection=pac-ret+leaf+pc")))
-int phone_cpu_leaf() {
+// Older kernels may omit feature flags. Keep each instruction set local to
+// its own leaf so a SIGILL in one test tells us nothing about the other.
+__attribute__((noinline, target("cssc")))
+int cssc_leaf() {
   int value = -1;
   asm volatile("abs %w0, %w0" : "+r"(value));
   return value;
 }
-#endif
 
-// 0 supported, 1 missing instructions, 2 could not run the test.
-int check_phone_cpu() {
-#ifdef __aarch64__
-  // Older host kernels may omit feature flags. Run the instructions in a
-  // non-dumpable child before setting up the guest or any signal handlers.
+// Clang signs and authenticates the return using the PC and SP. Keep the
+// return value opaque to the caller so an optimized build tests the return.
+__attribute__((noinline, target("pauth,pauth-lr,branch-protection=pac-ret+leaf+pc")))
+int pauth_lr_leaf() {
+  int value = 1;
+  asm volatile("" : "+r"(value));
+  return value;
+}
+
+CpuFeature probe_feature(const char* name, int (*leaf)()) {
   const pid_t child = fork();
-  if (child < 0) return 2;
+  if (child < 0) {
+    fprintf(stderr, "ikernel: %s probe: fork: %s\n", name, strerror(errno));
+    return CpuFeature::Unknown;
+  }
   if (child == 0) {
-    if (prctl(PR_SET_DUMPABLE, 0UL, 0UL, 0UL, 0UL) != 0) _exit(2);
-    _exit(phone_cpu_leaf() == 1 ? 0 : 2);
+    // The child returns errno for a failed setup and 255 for a bad result.
+    if (prctl(PR_SET_DUMPABLE, 0UL, 0UL, 0UL, 0UL) != 0) {
+      const int error = errno;
+      _exit(error > 0 && error < 255 ? error : EIO);
+    }
+    _exit(leaf() == 1 ? 0 : 255);
   }
   int status;
   pid_t result;
   do result = waitpid(child, &status, 0); while (result < 0 && errno == EINTR);
-  if (result != child) return 2;
-  if (WIFSIGNALED(status) && WTERMSIG(status) == SIGILL) return 1;
-  return WIFEXITED(status) && WEXITSTATUS(status) == 0 ? 0 : 2;
-#else
-  return 1;
+  if (result != child) {
+    fprintf(stderr, "ikernel: %s probe: waitpid: %s\n", name, strerror(errno));
+  } else if (WIFSIGNALED(status)) {
+    if (WTERMSIG(status) == SIGILL) return CpuFeature::Unsupported;
+    fprintf(stderr, "ikernel: %s probe: signal %d\n", name, WTERMSIG(status));
+  } else if (WIFEXITED(status)) {
+    const int code = WEXITSTATUS(status);
+    if (code == 0) return CpuFeature::Supported;
+    if (code == 255) fprintf(stderr, "ikernel: %s probe: unexpected result\n", name);
+    else fprintf(stderr, "ikernel: %s probe: PR_SET_DUMPABLE: %s\n", name, strerror(code));
+  } else {
+    fprintf(stderr, "ikernel: %s probe: unexpected child status %#x\n", name, status);
+  }
+  return CpuFeature::Unknown;
+}
 #endif
+
+// Setup reads both lines. A missing instruction is conclusive even when the
+// other probe was interrupted, but a failed probe alone is inconclusive.
+int check_phone_cpu() {
+#ifdef __aarch64__
+  const CpuFeature cssc = probe_feature("CSSC", cssc_leaf);
+  const CpuFeature pauth = probe_feature("PAuth_LR", pauth_lr_leaf);
+#else
+  const CpuFeature cssc = CpuFeature::Unsupported, pauth = CpuFeature::Unsupported;
+#endif
+  auto state = [](CpuFeature f) {
+    return f == CpuFeature::Supported ? "supported" : f == CpuFeature::Unsupported ? "unsupported" : "unknown";
+  };
+  printf("CSSC=%s\nPAuth_LR=%s\n", state(cssc), state(pauth));
+  if (cssc == CpuFeature::Unsupported || pauth == CpuFeature::Unsupported) return 1;
+  return cssc == CpuFeature::Supported && pauth == CpuFeature::Supported ? 0 : 2;
 }
 
 void usage() {

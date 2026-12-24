@@ -199,6 +199,7 @@ jobs:
           javac --release 8 -encoding UTF-8 -Xlint:all -Xlint:-options -d build/host/java-classes \
             app/src/dev/idroid/panel/PhoneDisplay.java tests/android/PhoneDisplayTest.java \
             app/src/dev/idroid/panel/NfcProtocol.java tests/android/NfcProtocolTest.java \
+            app/src/dev/idroid/panel/PhoneCpu.java tests/android/PhoneCpuTest.java \
             app/src/dev/idroid/panel/AudioCatchUp.java tests/android/AudioCatchUpTest.java \
             app/src/dev/idroid/panel/RealPath.java \
             app/src/dev/idroid/panel/SileoBootstrap.java app/src/dev/idroid/panel/SileoDownload.java \
@@ -254,7 +255,7 @@ jobs:
             app/src/dev/idroid/panel/LockScreen.java tests/android/LockScreenTest.java \
             app/src/dev/idroid/panel/CellularMapping.java tests/android/CellularMappingTest.java
           for cls in SileoBootstrapTest PhoneDisplayTest AudioCatchUpTest PosterCacheTest IconCacheTest MacDesktopTest ScrollPacingTest MacKeyMapTest \
-                     NfcProtocolTest ExternalTrackpadTest AvcProtocolTest BluetoothDiscoveryTest BluetoothAttributesTest \
+                     NfcProtocolTest PhoneCpuTest ExternalTrackpadTest AvcProtocolTest BluetoothDiscoveryTest BluetoothAttributesTest \
                      BluetoothSinkTest BluetoothHandoffTest TorchLinkTest FirmwareChunkLogTest \
                      FirmwareConnectionsTest IpaSpaceTest IpaPayloadTest \
                      InstallJobsTest MotionAxesTest BundleAssetsTest FirmwareRangeTest PanelOutboxTest PanelOutputTest \
@@ -374,6 +375,10 @@ jobs:
   phone-install:
     needs: [plan, build-ikernel]
     if: needs.plan.outputs.phone == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        phone: ['iPhone 18 Pro Max', 'iPhone 14']
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 40
     steps:
@@ -401,17 +406,36 @@ jobs:
           c++ "${flags[@]}" tests/host/identitytest.cpp kernel/{identity,path,darwin}.cpp -o build/host/identitytest
           build/host/loaderheadertest
           build/host/identitytest
-      - name: Verify the 24C101 restore image
+      - name: Download and verify the selected restore image
         working-directory: ${{ runner.temp }}
+        env:
+          PHONE: ${{ matrix.phone }}
         run: |
           if ! command -v aria2c >/dev/null; then
             sudo apt-get update -q && sudo apt-get install -y -q aria2
           fi
+          if [[ "$PHONE" == 'iPhone 14' ]]; then
+            url="$LEGACY_IPSW_URL"
+            sha=ebff2c5b5f11cf3d77fae9e1e3d245548e46b741cfc39d121ba1f1e87f56f854
+          else
+            url='https://updates.cdn-apple.com/2026FallFCS/0c005b40-e91c-4d78-a2d3-0f4a00b8c40e/iPhone19,2,iPhone19,3,iPhone19,7_27.3.1_24C101_Restore.ipsw'
+            sha=c254759699eac84ace2dff0b27c58da86d9a9a0a1f3d4d31aa417c81084cc07c
+          fi
           aria2c -x 8 -s 8 -k 16M --file-allocation=none --max-tries=5 --retry-wait=3 \
-            --checksum=sha-256=c254759699eac84ace2dff0b27c58da86d9a9a0a1f3d4d31aa417c81084cc07c \
-            --console-log-level=warn --summary-interval=0 -o phone.ipsw \
-            'https://updates.cdn-apple.com/2026FallFCS/0c005b40-e91c-4d78-a2d3-0f4a00b8c40e/iPhone19,2,iPhone19,3,iPhone19,7_27.3.1_24C101_Restore.ipsw'
+            --checksum="sha-256=$sha" --console-log-level=warn --summary-interval=0 -o phone.ipsw "$url"
+      - name: Install the iPhone 14 fallback on ARM64
+        if: matrix.phone == 'iPhone 14'
+        run: |
+          set -o pipefail
+          root="$RUNNER_TEMP/root"
+          build/host/fwprep install -device iPhone14,7 -local-ipsw -firmware "$RUNNER_TEMP/firmware" \
+            -root "$root" -ikernel "$PWD/build/android/ikernel" < "$RUNNER_TEMP/phone.ipsw" \
+            2>&1 | grep -v '^progress ' | tail -40
+          test -s "$root/sbin/launchd"
+          test -s "$root/private/preboot/Cryptexes/OS/System/Library/Caches/com.apple.dyld/dyld_shared_cache_arm64e"
+          test ! -e "$root/System/Library/Caches/idroid/identity"
       - name: Probe the host for the instructions used by arm64e_x1
+        if: matrix.phone == 'iPhone 18 Pro Max'
         id: cpu
         run: |
           status=0
@@ -423,6 +447,7 @@ jobs:
             *) exit "$status" ;;
           esac
       - name: Extract the default profile and check the cache, identity and indicator assets
+        if: matrix.phone == 'iPhone 18 Pro Max'
         env:
           NATIVE: ${{ steps.cpu.outputs.native }}
         run: |
@@ -450,11 +475,12 @@ jobs:
             test ! -e "$RUNNER_TEMP/disks/disk0s1"
           fi
       - name: Verify the data volume from native newfs_apfs on compatible CPUs
-        if: steps.cpu.outputs.native == 'true'
+        if: matrix.phone == 'iPhone 14' || steps.cpu.outputs.native == 'true'
         run: |
           root="$RUNNER_TEMP/root"
           test -e "$root/.system-volume"
           test -e "$root/private/var/.data-volume"
+          test "$(dd if="$RUNNER_TEMP/disks/disk0s1" bs=1 skip=32 count=4 status=none)" == NXSB
       - name: Locate shared caches after a failed install
         if: failure()
         run: |
