@@ -41,6 +41,7 @@
 #include <utility>
 #include <vector>
 
+#include "display_color.hpp"
 #include "display_gate.hpp"
 #include "display_link.h"
 #include "display_pace.hpp"
@@ -71,6 +72,16 @@ class DisplayOut {
 
   // Whether the app shows what is presented now.
   bool showing() const { return gate_.showing(); }
+
+  // Enabled once, before the host starts accepting presents. The app
+  // continues using its layer transform until we take a complete matrix.
+  void enable_panel_color() { panel_color_enabled_ = true; }
+
+  bool panel_color(float matrix[9]) {
+    if (!panel_color_enabled_) return false;
+    std::lock_guard<std::mutex> hold(lock_);
+    return color_rows_.take(matrix);
+  }
 
   // Waits up to `timeout` while a compatible app explicitly reports no visible display
   // surface, waking immediately when the surface returns or the link falls back.
@@ -407,7 +418,8 @@ class DisplayOut {
                          (fence >= 0 ? kDisplayAcquireFence : 0u) |
                              (release_fences_ ? kDisplayReleaseFences : 0u) | (awaited ? kDisplayGlassTime : 0u) |
                              (awaited && sure && (feedback_ & idroid::gpulink::kTimeline) ? kDisplayTimeline : 0u) |
-                             (awaited && sure && (feedback_ & idroid::gpulink::kTransit) ? kDisplayMeasure : 0u)};
+                             (awaited && sure && (feedback_ & idroid::gpulink::kTransit) ? kDisplayMeasure : 0u) |
+                             (color_rows_.active() ? kDisplayPanelColor : 0u)};
       iovec iov = {&p, sizeof p};
       msghdr msg = {};
       msg.msg_iov = &iov;
@@ -601,6 +613,8 @@ class DisplayOut {
           showing_ = showing;
           hidden_by_app_ = DisplayGate::is_hidden_showing(compatible, showing, p.d, kDisplayShowingHidden);
           sync_gate_locked();
+        } else if (p.magic == kDisplayColorRow0 || p.magic == kDisplayColorRow1 || p.magic == kDisplayColorRow2) {
+          color_rows_.receive(p);
         } else if (p.magic == kDisplayRefresh) {
           int64_t period_ns = 0;
           if (display_parse_refresh_packet(&p, &period_ns) &&
@@ -628,6 +642,7 @@ class DisplayOut {
         budget_ = ready_age_ = 0;
         tells_glass_times_ = false;
         paces_frames_ = false;
+        color_rows_ = {};
         frame_swaps_.clear();  // of this app's frames, which no one tells of now
         sent_.clear();
         drop = take_fallback_buffers_locked(nullptr);
@@ -655,8 +670,10 @@ class DisplayOut {
   DisplayGate gate_;
   DisplayPace pace_;
   std::atomic<int64_t> display_period_ns_{0};  // live physical panel period from kDisplayRefresh (0: unset)
+  bool panel_color_enabled_ = false;
 
   std::mutex lock_;  // all below
+  DisplayColorRows color_rows_;
   AImageReader* reader_ = nullptr;
   AImageReader* next_reader_ = nullptr;
   std::condition_variable image_released_;

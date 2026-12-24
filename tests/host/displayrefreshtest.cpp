@@ -4,6 +4,7 @@
 // and DisplayPace release pacing.
 //   scripts/test-host.sh
 #include <chrono>
+#include <algorithm>
 #include <condition_variable>
 #include <cstdint>
 #include <cstdio>
@@ -13,6 +14,7 @@
 #include <vector>
 
 #include "../../gpu/host/display_pace.hpp"
+#include "../../gpu/host/display_color.hpp"
 #include "../../kernel/display_link.h"
 
 namespace {
@@ -22,6 +24,39 @@ int failures;
 void check(bool ok, const char* what) {
   printf("%s %s\n", ok ? "ok" : "FAIL", what);
   if (!ok) ++failures;
+}
+
+void test_color_rows() {
+  const float a[] = {0.96f, 0.03f, 0.01f, -0.01f, 0.94f, 0, 0, -0.02f, 0.86f};
+  const float b[] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+  float out[9] = {};
+  DisplayColorRows rows;
+  check(!rows.take(out), "a legacy app leaves the Android colour transform in control");
+  auto put = [&](uint32_t seq, unsigned row, const float* src) {
+    rows.receive(display_color_packet(seq, row, src));
+  };
+  put(1, 0, a);
+  put(1, 2, a);
+  put(1, 1, a);
+  put(1, 2, a);
+  check(!rows.take(out), "out-of-order colour packets do not change the display");
+  put(2, 0, a);
+  put(2, 1, a);
+  put(3, 2, b);
+  check(!rows.take(out), "a torn colour update cannot combine two matrices");
+  for (unsigned row = 0; row < 3; ++row) put(4, row, a);
+  check(!rows.active() && rows.take(out) && rows.active() && std::equal(out, out + 9, a),
+        "mark the GPU frame only after taking all three signed RGB rows in order");
+  put(5, 0, b);
+  DisplayPacket invalid = display_color_packet(5, 1, b);
+  invalid.c = 0x7fc00000;
+  rows.receive(invalid);
+  put(5, 2, b);
+  check(rows.take(out) && std::equal(out, out + 9, a), "a nonfinite update keeps the last good matrix");
+  for (unsigned row = 0; row < 3; ++row) put(6, row, b);
+  check(rows.take(out) && std::equal(out, out + 9, b), "turning off colour correction restores identity");
+  rows = {};
+  check(!rows.active() && !rows.take(out), "reconnect clears the previous display owner");
 }
 
 void test_refresh_rate_conversion() {
@@ -550,6 +585,7 @@ void test_display_pace() {
 }  // namespace
 
 int main() {
+  test_color_rows();
   test_refresh_rate_conversion();
   test_refresh_rate_selection();
   test_display_switch_transitions();

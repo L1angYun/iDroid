@@ -104,6 +104,7 @@
 #include "frame_hint.hpp"
 #include "frame_trace.hpp"
 #include "gpu_perf.hpp"
+#include "panel_color.hpp"
 #include "peer_watch.hpp"
 #include "surface_writes.hpp"
 #include "queue_waiters.hpp"
@@ -239,6 +240,7 @@ bool g_trace_pipelines = false;  // Correlate device-loss records even when a co
 bool g_batch = true;  // --no-batch: the bundle's messages one a call, as before SubmitBatch
 bool g_frame_hint = true;  // --no-frame-hint: no performance hint session (frame_hint.hpp)
 bool g_guest_work_hint = true;  // account for app work before the host's display copy
+bool g_panel_color = false;  // --panel-color: apply the app's matrix in the window's draw
 
 std::string format_log(const char* fmt, ...) {
   va_list ap;
@@ -501,6 +503,7 @@ class Host {
     // negotiate surface ordering: an import-time wait cannot order later writes to the same
     // texture.
     uint32_t carried = RGFX_FEATURE_SHARED_EVENT_NAMES | RGFX_FEATURE_COMMIT_ORDER;
+    if (g_panel_color && display_out_) carried |= RGFX_FEATURE_DISPLAY_COLOR;
     if (surfaces_in_place_) carried |= RGFX_FEATURE_SURFACE_ORDER;
     write_reg(RGFX_REG_DRIVER_FEATURES_LO, static_cast<uint32_t>(features_) & carried);
     constexpr uint64_t kCarriedHi = RGFX_FEATURE_PIPELINE_KEYS | RGFX_FEATURE_PIPELINE_ANSWERS;
@@ -514,6 +517,14 @@ class Host {
     }
     taken_ = (static_cast<uint64_t>(read_reg(RGFX_REG_DRIVER_FEATURES_HI)) << 32) |
              read_reg(RGFX_REG_DRIVER_FEATURES_LO);
+    if (g_panel_color && display_out_) {
+      if (taken_ & RGFX_FEATURE_DISPLAY_COLOR) {
+        display_out_->enable_panel_color();
+        say("the display: negotiated panel colour in the window draw");
+      } else {
+        say("the display: panel colour unavailable, using the app's transform");
+      }
+    }
     if (taken_ & RGFX_FEATURE_PIPELINE_KEYS)
       shared_pipelines_ = std::make_unique<SharedPipelines>();
     arm_control();
@@ -599,7 +610,7 @@ class Host {
           r.wire_version = RGFX_VERSION;
           r.region_size = size_;
           r.features = features_;
-          r.taken = taken_;
+          r.taken = guest_features();
           r.features_ext = features_ext_;
           r.device_info_size = sizeof(RgfxDeviceInfo);
           r.video_caps_size = sizeof(RgfxVideoCaps);
@@ -2017,6 +2028,9 @@ class Host {
     return line;
   }
 
+  // The display pipe belongs to the host. The guest does not submit colour stages.
+  uint64_t guest_features() const { return taken_ & ~uint64_t{RGFX_FEATURE_DISPLAY_COLOR}; }
+
   int32_t dispatch(Client& c, int fd, const PeerWatcher::Watch* peer, const gpulink::Request& rq,
                    const uint8_t* struct_in, gpulink::Reply& rp, std::vector<uint8_t>& struct_out) {
     const uint64_t* in = rq.in;
@@ -2024,7 +2038,7 @@ class Host {
     const uint32_t n_in = rq.scalars_in, n_out = rq.scalars_out;
     // The device's feature word as the kext answers it: bits 0 to 2 as the host offers them,
     // and from bit 3 those the driver took.
-    const uint64_t word = (features_ & 7) | (taken_ & ~uint64_t{7});
+    const uint64_t word = (features_ & 7) | (guest_features() & ~uint64_t{7});
     auto gone = [&] {
       if (peer && !peer->fallback.load(std::memory_order_acquire))
         return peer->gone.load(std::memory_order_acquire) || c.closed.load();
@@ -4032,6 +4046,18 @@ class Host {
       if (!cached) message.signal.flags |= RGFX_PRESENT_WAIT_NO_GEN;
     }
     const size_t size = signal ? sizeof message : cached ? RGFX_PRESENT_SURFACE_WAIT_OFFSET : sizeof message.show;
+    if (surface && g_panel_color && display_out_ && (taken_ & RGFX_FEATURE_DISPLAY_COLOR)) {
+      // present_lock_ keeps the staged parts with this present on the display lane.
+      // A disconnected or older app restores the unmodified surface on its next draw.
+      float matrix[9];
+      const bool supplied = display_out_->panel_color(matrix);
+      const bool active = panel_color_.stage(message.show.transaction_id, supplied ? matrix : nullptr,
+                                            [&](const auto& part) { post(bytes_of(part)); });
+      if (active && !said_panel_color_) {
+        said_panel_color_ = true;
+        say("the display: staged the first non-identity linear RGB panel matrix");
+      }
+    }
     post(ControlMessage{reinterpret_cast<const uint8_t*>(&message), size},
          0, nullptr, &seqno, [] { return false; });
     presents_[seqno] = surface;
@@ -4208,6 +4234,8 @@ class Host {
   std::condition_variable copy_changed_;
   std::map<uint64_t, CopyState> copies_;  // one entry per caller waiting for its own draw
   uint32_t present_ids_ = 0;
+  PanelColor panel_color_;
+  bool said_panel_color_ = false;
   std::map<uint64_t, uint32_t> presents_;  // the presents not yet answered: seqno -> surface
   uint32_t refused_surface_ = 0;
   uint32_t shown_surface_ = 0;  // the last asked for, 0 for none
@@ -4394,6 +4422,8 @@ int main(int argc, char** argv) {
       g_frame_hint = false;
     } else if (!strcmp(argv[arg], "--no-guest-work-hint")) {
       g_guest_work_hint = false;
+    } else if (!strcmp(argv[arg], "--panel-color")) {
+      g_panel_color = true;
     } else {
       break;
     }
@@ -4402,7 +4432,7 @@ int main(int argc, char** argv) {
     fprintf(stderr,
             "usage: gpu-host [-v] [--trace|--trace-draws] [--display RELAY [--mode WxH]] [--surface-ram MiB] [--no-batch]\n"
             "                [--trace-frames] [--trace-pipelines] [--no-frame-hint] [--no-guest-work-hint]\n"
-            "                [--driver DIR] [--adapt] [--present-wait-ms MS] SOCKET\n"
+            "                [--driver DIR] [--adapt] [--panel-color] [--present-wait-ms MS] SOCKET\n"
             "  SOCKET           \"@name\" is a socket in the abstract namespace\n"
             "  --surface-ram N  the IOSurfaces' memory, which the GPU uses in place: N MiB (1024; 0: none,\n"
             "                   every surface is copied)\n"
@@ -4418,6 +4448,7 @@ int main(int argc, char** argv) {
             "  --no-frame-hint  no performance hint session of this process's threads, which each frame's\n"
             "                   time from its swap to the window's picture is reported to (frame_hint.hpp)\n"
             "  --no-guest-work-hint  use the host's work duration for both frame hint sessions\n"
+            "  --panel-color    apply the app's linear RGB matrix in the display pass when supported\n"
             "  --driver DIR     Vulkan through the driver in DIR (libvulkan_freedreno.so) in place of the\n"
             "                   device's own, by libidroid_vulkan.so beside this program\n"
             "  --adapt          show Vulkan 1.1 and 1.2 drivers to the runtime as 1.3\n"

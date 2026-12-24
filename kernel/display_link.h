@@ -21,6 +21,8 @@
 //              frame is on the glass ('IDPT'), of an app that says it tells.
 //              Bit 3 requests timeline feedback. Bit 4 requests a readiness
 //              measurement even without a timeline. Both are optional.
+//              Bit 5 means the host's final draw takes care of the app's
+//              linear RGB matrix. Do not apply it a second time to that layer.
 //              Buffer id 0 (no buffer has it), sequence 0, flags 0: the GPU's layer hides, so
 //              the panel link's pictures under it show, until the next frame. The frame on the
 //              layer stays there and is released as before. (An app before this finds no
@@ -33,6 +35,9 @@
 //              its refresh, where it would else be shown a refresh early in place of the frame
 //              before it. A frame with no time ahead of it is shown as soon as it can be.
 // App to host:
+//   colour:    'IDC0' through 'IDC2', sequence, row of three float32 values.
+//              The app sends a complete row-major matrix on connection and
+//              on change. A host may ignore it and leave frame bit 5 clear.
 //   released:  'IDRL', sequence, flags. Bit 0 says exactly one release fence is attached.
 //              With flags 0 the frame is already safe to reuse. A mismatched packet never
 //              releases the frame.
@@ -62,6 +67,7 @@
 // Plain C, so the app's native side, the relay and the host all include it.
 #pragma once
 #include <stdint.h>
+#include <string.h>
 
 #define IDROID_DISPLAY_LINK_NAME "idroid-display"
 
@@ -77,6 +83,9 @@ enum {
   kDisplaySlack = 0x4c534449,       // 'IDSL'
   kDisplayOnGlass = 0x54504449,   // 'IDPT'
   kDisplayFrameTime = 0x4d544449,  // 'IDTM'
+  kDisplayColorRow0 = 0x30434449,  // 'IDC0'
+  kDisplayColorRow1 = 0x31434449,  // 'IDC1'
+  kDisplayColorRow2 = 0x32434449,  // 'IDC2'
 };
 
 enum {
@@ -85,6 +94,7 @@ enum {
   kDisplayGlassTime = 1u << 2,
   kDisplayTimeline = 1u << 3,  // ask for Android deadline feedback with IDPT
   kDisplayMeasure = 1u << 4,   // ask for buffer readiness even without a timeline
+  kDisplayPanelColor = 1u << 5,   // colour handled in the final GPU draw
   kDisplayReleaseFence = 1u << 0,
   kDisplayShowingHidden = 1u << 0,    // of 'IDSH''s last word, as the two after it
   kDisplayTellsGlassTimes = 1u << 1,
@@ -107,6 +117,15 @@ struct DisplayPacket {
   uint32_t magic;
   uint32_t a, b, c, d;  // as the message's kind says, in its order
 };
+
+static inline struct DisplayPacket display_color_packet(uint32_t sequence, unsigned row, const float matrix[9]) {
+  struct DisplayPacket packet = {0, sequence, 0, 0, 0};
+  if (row <= 2) {
+    packet.magic = kDisplayColorRow0 + (row << 24);
+    memcpy(&packet.b, &matrix[row * 3], 3 * sizeof(float));
+  }
+  return packet;
+}
 
 // Converts a display refresh rate in Hz (30..480) to its period in nanoseconds, or 0 if invalid.
 static inline int64_t display_refresh_period_ns(float hz) {

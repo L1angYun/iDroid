@@ -8,6 +8,8 @@ on:
       - 'gpu/patches/metal2vulkan/**'
       - 'gpu/patches/reims-vgpu/**'
       - 'gpu/host/**'
+      - 'kernel/display_link.h'
+      - 'tests/host/panelcolortest.cpp'
       - 'gpu/sources.lock'
       - 'scripts/build-gpu.sh'
       - '.github/workflows/android-gpu.yml'
@@ -40,6 +42,12 @@ jobs:
           cd work/src/reims-vgpu
           rustup toolchain install
           rustup target add aarch64-linux-android
+      - name: Verify display colour stages and sRGB transfer curves
+        run: |
+          c++ -std=c++17 -O2 -Wall -Wextra -Werror \
+            -Iwork/src/reims-vgpu/crates/reims-vgpu-graphics/include \
+            tests/host/panelcolortest.cpp -o "$RUNNER_TEMP/panelcolortest"
+          "$RUNNER_TEMP/panelcolortest"
       - name: Build and check the matching host, library and shader compiler
         run: |
           scripts/build-gpu.sh lib
