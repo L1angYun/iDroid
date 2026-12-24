@@ -54,8 +54,8 @@
 // thread of each process iOS spawned as an app, which XNU runs at user-interactive QoS. They go
 // in a second session, so that they displace none of this process's, with the same target.
 // An app can spend most of a refresh on its main thread before the compositor even swaps.
-// For the guest session only, the CPU time of the busiest participating app main thread
-// between reports bounds the reported work from below (guest_work.hpp). The original
+// For the guest session only, the CPU time of SpringBoard or the busiest participating app
+// main thread between reports bounds the reported work from below (guest_work.hpp). The original
 // swap-to-picture reports alone (--no-guest-work-hint) already held SpringBoard's main
 // thread and the thread that gives the swaps at a
 // uclamp_min of about 700 while frames run long, where both had 0. Swipes across the Home
@@ -330,11 +330,15 @@ class FrameHint {
       update_guests(now);
       if (seams_.guest_runtime) {
         std::vector<int32_t> apps;
-        for (const auto& g : guests_)
-          if (!g.compositor && !is_shell_guest(g.comm) &&
-              std::binary_search(guest_tids_.begin(), guest_tids_.end(), g.tid))
+        int32_t shell = 0;
+        for (const auto& g : guests_) {
+          if (g.compositor || !std::binary_search(guest_tids_.begin(), guest_tids_.end(), g.tid)) continue;
+          if (is_shell_guest(g.comm))
+            shell = g.tid;  // newest accepted SpringBoard, as in ranked_guests()
+          else
             apps.push_back(g.tid);
-        guest_work_.members(apps);
+        }
+        guest_work_.members(apps, shell);
       }
     }
     if (!session_ && !guest_session_) return;

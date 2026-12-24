@@ -729,6 +729,7 @@ void test_guest_work() {
   g = &fake;
   fake.threads = {101, 102};
   fake.guests = {{500, "SpringBoard"}, {501, "backboardd"}, {502, "AppA"}, {503, "AppB"}};
+  fake.runtime[500] = 0;
   auto seams = test_seams();
   seams.guest_runtime = seam_runtime;
   FrameHint hint(seam_say, seams, &fake);
@@ -744,14 +745,17 @@ void test_guest_work() {
   for (int i = 0; i < 80; ++i) {
     const size_t reads = fake.runtime_reads.size();
     frame(2 * period, 8 * ms);
-    bounded &= fake.runtime_reads.size() - reads <= 2 &&
+    bounded &= fake.runtime_reads.size() - reads <= 3 &&
                fake.reports[fake.reports.size() - 2] == 700000;
   }
   check(bounded && fake.reports.back() == 8 * ms && logged("guest work:") == 1,
-        "app CPU time raises only the guest report, reading at most two counters per picture");
+        "app CPU time raises only the guest report, reading at most three counters per picture");
   check(std::all_of(fake.runtime_reads.begin(), fake.runtime_reads.end(),
-                    [](int32_t tid) { return tid == 502 || tid == 503; }),
-        "neither the compositor nor the shell contributes app CPU time");
+                    [](int32_t tid) { return tid == 500 || tid == 502 || tid == 503; }),
+        "the compositor does not contribute guest CPU time");
+  fake.runtime[500] += 9 * ms;
+  check(frame(2 * period, 8 * ms) == 9 * ms,
+        "app and SpringBoard CPU time can overlap, so only the longer interval counts");
   check(frame(period, 300000) == 700000 && frame(3 * period, 12 * ms) == 12 * ms,
         "non-overlapping reports use the larger measurement without adding them");
   check(frame(2 * period, 7 * ms, false) == 700000 &&
@@ -815,6 +819,73 @@ void test_guest_work() {
     if (i == 100) capped.runtime_reads.clear();
   }
   check(capped.runtime_reads.size() <= 1, "a vanished active thread is not probed every frame");
+}
+
+void test_shell_work() {
+  constexpr int64_t ms = 1000000, period = 8333333;
+  Fake fake;
+  g = &fake;
+  fake.threads = {101};
+  fake.guests = {{500, "SpringBoard"}, {501, "backboardd"}, {502, "SpringBoard"}};
+  auto seams = test_seams();
+  seams.guest_runtime = seam_runtime;
+  FrameHint hint(seam_say, seams, &fake);
+  for (int tid : {500, 501, 502}) hint.add_guest(tid, tid == 501);
+  auto frame = [&](int64_t gap = 8333333, int64_t p = 8333333, bool drawn = true) {
+    fake.now += gap;
+    fake.runtime[500] += 8 * ms;
+    fake.runtime[501] += 8 * ms;
+    fake.runtime[502] += 7 * ms;
+    fake.runtime_reads.clear();
+    hint.report(ms, p, drawn);
+    return fake.reports.back();
+  };
+  check(frame() == ms && frame() == 7 * ms && fake.reports[fake.reports.size() - 2] == ms &&
+            fake.runtime_reads == std::vector<int32_t>{502},
+        "a short transition samples the newest SpringBoard exactly once, without waiting for an app scan");
+  check(frame(period, period, false) == ms && frame(5 * period) == ms &&
+            frame(2 * period, 2 * period) == ms && frame(2 * period, 2 * period) == 7 * ms,
+        "missing pictures, idle gaps and refresh changes keep the copy duration");
+  frame();
+  fake.runtime[502] = 0;
+  check(frame() == ms && frame(5 * ms) == ms && frame() == 7 * ms,
+        "counter resets and implausible SpringBoard samples are discarded");
+  fake.runtime.erase(502);
+  fake.now += period;
+  hint.report(ms, period);
+  check(fake.reports.back() == ms, "an unavailable shell counter drops the previous interval");
+  bool backed_off = true;
+  for (int i = 0; i < 60; ++i) {
+    frame();
+    backed_off &= fake.runtime_reads.empty();
+  }
+  check(backed_off, "a missing shell counter is not reopened on every picture");
+  check(frame() == ms && frame() == 7 * ms, "a missing shell counter recovers with a fresh pair");
+  hint.add_guest(502, true);
+  check(frame() == ms && frame() == 8 * ms && fake.runtime_reads == std::vector<int32_t>{500},
+        "promotion to compositor starts fresh with the remaining shell thread");
+  fake.guests.erase(500);
+  fake.guests[503] = "App";
+  hint.add_guest(503);
+  check(frame() == ms &&
+            std::find(fake.runtime_reads.begin(), fake.runtime_reads.end(), 500) == fake.runtime_reads.end(),
+        "an exited SpringBoard is forgotten when the guest roster changes");
+
+  Fake capped;
+  g = &capped;
+  capped.threads = {101};
+  capped.guests = {{500, "SpringBoard"}, {501, "backboardd"}};
+  capped.refuse_above = 1;
+  FrameHint narrow(seam_say, seams, &capped);
+  narrow.add_guest(500);
+  narrow.add_guest(501, true);
+  for (int i = 0; i < 3; ++i) {
+    capped.now += period;
+    capped.runtime[500] += 7 * ms;
+    narrow.report(ms, period);
+  }
+  check(capped.runtime_reads.empty() && capped.reports.back() == ms,
+        "a shell outside the accepted session is never sampled");
 }
 
 void test_guest_work_scan() {
@@ -2255,6 +2326,7 @@ int main() {
   test_live_tid_retry_on_transient_exit();
   test_concurrent_rename_during_adpf_selection();
   test_guest_work();
+  test_shell_work();
   test_guest_work_scan();
   test_guest_session();
   test_guest_with_placement_scans();

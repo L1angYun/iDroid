@@ -448,18 +448,21 @@ names the thread that gives the compositor's swaps and the main thread of each p
 an app (`kFrameThread`).
 
 An app's main thread can spend most of a refresh preparing a frame that the
-host then copies quickly. The guest session reports the larger of the host's
-duration and the CPU time of the busiest participating app main thread
-between reports. This measures work over an interval. It cannot attribute
-that work to an individual picture. The compositor and SpringBoard do not
-take part in this measurement.
+host then copies quickly. The guest session reports the maximum of the host
+duration, the busiest participating app main thread's CPU time, and the
+participating SpringBoard main thread's CPU time between reports. The work
+can overlap. These counters measure an interval, not an individual picture.
+The compositor is excluded.
 
 The host checks at most one other candidate per report, rotating through
 the session. Two readings of an app's `/proc/<tid>/schedstat` counter
 between half a second and two seconds apart must show at least 12.5% of
 one CPU in use for that app to qualify. The selected thread is measured
-on each report. Missing or reset counters, long gaps and refresh changes
-leave the host's duration in use.
+on each report. SpringBoard is sampled separately from its first report,
+since an app switch or a Dynamic Island animation can finish before the
+second scan. Only threads admitted to the session are sampled. Missing or
+reset counters, long gaps and refresh changes invalidate that thread's
+sample. The host duration always remains a lower bound.
 
 To compare, pass `--no-guest-work-hint` to the GPU host. This keeps both
 sessions and targets and restores the host's duration for both. The
