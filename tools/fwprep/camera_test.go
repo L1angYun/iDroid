@@ -240,6 +240,54 @@ func TestCameraUltraWideWithoutPresets(t *testing.T) {
 	}
 }
 
+// D93 on 24C101 has physical front-camera formats but no front session presets.
+// Keep only the ordinary color camera, even when an infrared profile has presets.
+func TestCameraFrontWithoutPresets(t *testing.T) {
+	device := func(name string, presets bool) any {
+		multi := map[string]any{
+			"AVCaptureDeviceFormats":  map[string]any{"native": map[string]any{}},
+			"FigCaptureStreamFormats": map[string]any{"native": map[string]any{}},
+		}
+		if presets {
+			multi["AVCaptureSessionPresets"] = map[string]any{
+				"Common": map[string]any{}, "Photo": map[string]any{"DeviceFormat": "native"}, "High": map[string]any{},
+			}
+		}
+		return map[string]any{"uniqueName": name, "MultiStream": multi}
+	}
+	data, err := plist.Marshal(map[string]any{"AVCaptureDevices": []any{
+		device("Front Infrared Camera", true), device("Front Camera", false),
+		device("Front TrueDepth Camera", false), device("Back Camera", true),
+	}}, plist.BinaryFormat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The phone can offer just a front lens. The rear profile still supplies names.
+	out, err := configureCameraProfile(data, map[string]cameraLens{"Front Camera": {Width: 1920, Height: 1440}}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var profile struct{ AVCaptureDevices []map[string]any }
+	if _, err := plist.Unmarshal(out, &profile); err != nil {
+		t.Fatal(err)
+	}
+	if len(profile.AVCaptureDevices) != 1 {
+		t.Fatalf("got %d devices", len(profile.AVCaptureDevices))
+	}
+	front := profile.AVCaptureDevices[0]
+	if front["uniqueName"] != "Front Camera" || fmt.Sprint(front["iDroidStream"]) != "7" || front["iDroidPortType"] != "PortTypeFront" {
+		t.Fatal("missing physical front stream")
+	}
+	multi := front["MultiStream"].(map[string]any)
+	presets := multi["AVCaptureSessionPresets"].(map[string]any)
+	streams := multi["FigCaptureStreamFormats"].(map[string]any)
+	if len(streams) != 1 || streams["1920x1440"] == nil ||
+		presets["Photo"].(map[string]any)["DeviceFormat"] != "1920x1440" ||
+		presets["High"].(map[string]any)["DeviceFormat"] != "720p30" {
+		t.Fatal("front session presets do not match the available lens")
+	}
+}
+
 // Other boards need a copy at D27 for the guest provider, including on a second boot.
 func TestCameraBoardProfile(t *testing.T) {
 	for _, profile := range []string{padCameraProfile, proCameraProfile, proMaxCameraProfile} {

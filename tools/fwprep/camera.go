@@ -154,7 +154,7 @@ func configureCameraProfile(source []byte, lenses map[string]cameraLens, withMic
 	var active []any
 	var microphone map[string]any
 	seen := map[string]bool{}
-	// The back camera's preset names, which the ultra wide device takes where it has none.
+	// Collect preset names independently of the order and availability of host lenses.
 	backPresets := map[string]any{}
 	hasFront := false
 	for _, entry := range devices {
@@ -188,9 +188,12 @@ func configureCameraProfile(source []byte, lenses map[string]cameraLens, withMic
 		seen[name] = true
 		multi, _ := device["MultiStream"].(map[string]any)
 		presets, _ := multi["AVCaptureSessionPresets"].(map[string]any)
-		if len(presets) == 0 && name == ultraWideCamera {
-			// D27's ultra wide device has no presets of its own (an S24 Ultra's firmware): it
-			// takes the back camera's names, each set to this lens's own format below.
+		// D93 on 24C101 lists formats but no session presets for the front
+		// color camera. As with D27's ultra wide, borrow only the names
+		// from the back camera and rebuild each preset for this lens.
+		// Do not substitute an infrared or depth device.
+		frontFormats, _ := multi["FigCaptureStreamFormats"].(map[string]any)
+		if len(presets) == 0 && (name == ultraWideCamera || (unique == "Front Camera" && len(frontFormats) != 0)) {
 			presets = map[string]any{}
 			for p := range backPresets {
 				presets[p] = map[string]any{}
