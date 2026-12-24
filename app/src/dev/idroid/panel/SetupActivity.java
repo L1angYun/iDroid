@@ -348,27 +348,30 @@ public final class SetupActivity extends Activity {
 
         Setup.CpuCheck cpu = Setup.checkCpu();
         String missing = cpu.missingRequired;
+        Device image = Device.firmware(this);
+        boolean checkImage = image == Device.PHONE && !Kernel.hasFirmware(this);
         ok &= missing == null;
         if (missing != null) {
             item(R.string.device_cpu, missing.isEmpty() ? getString(R.string.device_cpu_not64)
                     : getString(R.string.device_cpu_bad, missing), RED);
+        } else if (checkImage && phoneCpu == null) {
+            item(R.string.device_cpu, getString(R.string.phone_cpu_check), AMBER);
+            checkPhoneCpu();
+        } else if (checkImage && phoneCpu.missing != null) {
+            // Keep GPU diagnostics accessible. The firmware step blocks this image.
+            item(R.string.device_cpu, getString(R.string.phone_cpu_missing, phoneCpu.missing), RED);
+            if (FirmwareDownload.have(this) == 0)
+                button(body, getString(R.string.phone_use_legacy), v -> switchFirmware(true));
+        } else if (checkImage && !phoneCpu.supported) {
+            item(R.string.device_cpu, getString(R.string.phone_cpu_unknown), AMBER);
         } else if (cpu.emulated != null) {
             item(R.string.device_cpu, getString(R.string.device_cpu_emulated, cpu.emulated), AMBER);
         } else {
             item(R.string.device_cpu, getString(R.string.device_cpu_ok), GREEN);
         }
 
-        if (missing == null && Device.current(this) == Device.PHONE && !Kernel.hasFirmware(this)) {
-            if (phoneCpu == null) {
-                checkPhoneCpu();
-            } else if (phoneCpu.missing != null && Device.firmware(this) == Device.PHONE) {
-                text(body, getString(R.string.phone_cpu_missing, phoneCpu.missing), 15, AMBER);
-                if (FirmwareDownload.have(this) == 0)
-                    button(body, getString(R.string.phone_use_legacy), v -> switchFirmware(true));
-            } else if (Device.firmware(this) == Device.LEGACY_PHONE) {
-                text(body, getString(R.string.phone_legacy_selected), 15, GREEN);
-            }
-        }
+        if (missing == null && image == Device.LEGACY_PHONE && !Kernel.hasFirmware(this))
+            text(body, getString(R.string.phone_legacy_selected), 15, GREEN);
 
         boolean kernel = Setup.kernelOk(cpu.pauth);
         ok &= kernel;

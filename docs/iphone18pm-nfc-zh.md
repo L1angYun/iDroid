@@ -12,7 +12,9 @@
 
 ## 小米 17 Pro Max
 
-在一台搭载 SM8850 的小米 17 Pro Max（HyperOS 4、Android 17）上，原生指令测试分别返回 `CSSC=unsupported` 和 `PAuth_LR=unsupported`。在这台设备上，请在设备检查页选择「改用 iPhone 14」。这会使用较早的 iOS 27.2.1 固件，保留 NFC 读取功能。iPhone 14 的灵动岛是可选的界面适配，固件本身使用刘海屏布局。
+在一台搭载 SM8850 的小米 17 Pro Max（HyperOS 4、Android 17）上，原生指令测试分别返回 `CSSC=unsupported` 和 `PAuth_LR=unsupported`。使用完整的 24C101 IPSW 实测时，系统解包、共享缓存和设备识别均成功。创建虚拟数据卷时，固件的 `newfs_apfs` 进程在 `PACIBSPPC` 指令处收到 `SIGILL`，无法进入 iOS 桌面。重新下载相同的镜像无法解决此问题。
+
+在这台设备上，可在设备检查页选择「改用 iPhone 14」。这会使用较早的 iOS 27.2.1 固件，保留 NFC 读取功能。iPhone 14 的灵动岛是可选的界面适配，固件本身使用刘海屏布局。
 
 1200 × 2608 的全屏面板默认按自动宽度、3× 渲染。若保存过手动设置，可在 iDroid 中选择「设置 → 显示 → 界面大小 → 自动」。保留安卓导航栏或选择 2× 渲染时，应用会重新计算可用区域。系统驱动的 Adreno 840 已通过 GPU 初始化测试。实际帧率由系统和省电设置共同决定。
 
