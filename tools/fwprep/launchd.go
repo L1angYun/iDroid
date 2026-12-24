@@ -19,7 +19,7 @@ import (
 
 // Bump whenever the pruning rules change so existing roots automatically re-prune from
 // launchd.plist.orig on the next `fwprep data`.
-const launchdPruneVersion = "p1-2-v40\n"
+const launchdPruneVersion = "p1-2-v41\n"
 
 // Daemons backed by the App cryptex (141-08824-252.dmg). When a root lacks
 // private/preboot/Cryptexes/App (e.g. an older root booting offline before backfill, or a
@@ -109,6 +109,11 @@ var launchdDisabledLabels = []string{
 	"com.apple.caraccessoryd",
 	"com.apple.dockaccessoryd",
 	"com.apple.nfcd",
+
+	// The physical GNSS receiver has no SPI driver here. On D93AP (24C101)
+	// gpsd asserts in GnssHalCommSpi::createIoPlugin on each request. Remove
+	// its Mach service too. Android fixes reach locationd through idroid-location.
+	"com.apple.gpsd",
 
 	// OTA / crash reporters / daemons that immediately brk on unsupported host features.
 	"com.apple.OTACrashCopier",

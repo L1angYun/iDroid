@@ -172,8 +172,9 @@ func TestDNSJob(t *testing.T) {
 // v36 disabled the DeviceConfiguration services. v37 disabled sirittsd (#3461).
 // v38 disabled imagent (#1627).
 // v39 still disabled mediaanalysisd (#3703).
+// v40 still registered gpsd's hardware-only Mach service.
 func TestJobRepruneOldRoot(t *testing.T) {
-	for _, stamp := range []string{"p1-2-v3\n", "p1-2-v7\n", "p1-2-v10\n", "p1-2-v11\n", "p1-2-v12\n", "p1-2-v13\n", "p1-2-v14\n", "p1-2-v15\n", "p1-2-v16\n", "p1-2-v17\n", "p1-2-v18\n", "p1-2-v19\n", "p1-2-v20\n", "p1-2-v21\n", "p1-2-v22\n", "p1-2-v23\n", "p1-2-v24\n", "p1-2-v25\n", "p1-2-v26\n", "p1-2-v27\n", "p1-2-v29\n", "p1-2-v30\n", "p1-2-v36\n", "p1-2-v36-noapp\n", "p1-2-v37\n", "p1-2-v38\n", "p1-2-v39\n", "p1-2-v39-noapp\n", ""} {
+	for _, stamp := range []string{"p1-2-v3\n", "p1-2-v7\n", "p1-2-v10\n", "p1-2-v11\n", "p1-2-v12\n", "p1-2-v13\n", "p1-2-v14\n", "p1-2-v15\n", "p1-2-v16\n", "p1-2-v17\n", "p1-2-v18\n", "p1-2-v19\n", "p1-2-v20\n", "p1-2-v21\n", "p1-2-v22\n", "p1-2-v23\n", "p1-2-v24\n", "p1-2-v25\n", "p1-2-v26\n", "p1-2-v27\n", "p1-2-v29\n", "p1-2-v30\n", "p1-2-v36\n", "p1-2-v36-noapp\n", "p1-2-v37\n", "p1-2-v38\n", "p1-2-v39\n", "p1-2-v39-noapp\n", "p1-2-v40\n", "p1-2-v40-noapp\n", ""} {
 		name := strings.TrimSpace(stamp)
 		if name == "" {
 			name = "unstamped"
@@ -280,7 +281,7 @@ func repruneRoot(t *testing.T, stamp string, fresh, brokenApp bool) {
 		"com.apple.deviceconfigurationd", "com.apple.DeviceConfigurationAgent",
 		"com.apple.rapportd",
 		"com.apple.biomed", "com.apple.searchd", "com.apple.spotlight.IndexAgent",
-		"com.apple.accessoryd",
+		"com.apple.accessoryd", "com.apple.locationd",
 	}
 	jobKey := func(label string) string { return "/System/Library/LaunchDaemons/" + label + ".plist" }
 	weather := map[string]any{
@@ -293,6 +294,11 @@ func repruneRoot(t *testing.T, stamp string, fresh, brokenApp bool) {
 	}
 	original := map[string]any{
 		jobKey("com.apple.weatherd"): weather,
+		jobKey("com.apple.gpsd"): map[string]any{
+			"Label":        "com.apple.gpsd",
+			"MachServices": map[string]any{"com.apple.gpsd": true},
+			"KeepAlive":    map[string]any{"AfterInitialDemand": true, "SuccessfulExit": false},
+		},
 		chronodKey: map[string]any{
 			"Label": "com.apple.chronod", "RunAtLoad": true,
 			"MachServices": map[string]any{"com.apple.chronoservices": true}},
@@ -349,7 +355,7 @@ func repruneRoot(t *testing.T, stamp string, fresh, brokenApp bool) {
 	if !fresh {
 		// 旧根目录的缓存已被裁剪，原始固件只保存在 .orig 中。
 		// Keep a native job so a missing version bump cannot pass by recovering an empty cache.
-		live := map[string]any{chronodKey: original[chronodKey]}
+		live := map[string]any{chronodKey: original[chronodKey], jobKey("com.apple.gpsd"): original[jobKey("com.apple.gpsd")]}
 		if err := writePlist(cache, map[string]any{"LaunchDaemons": live, "AppExtensions": map[string]any{}}); err != nil {
 			t.Fatal(err)
 		}
@@ -415,6 +421,9 @@ func repruneRoot(t *testing.T, stamp string, fresh, brokenApp bool) {
 	if jobs[installerJobKey] == nil {
 		t.Error("installer job missing")
 	}
+	if jobs[jobKey("com.apple.gpsd")] != nil {
+		t.Error("gpsd still holds its hardware Mach service")
+	}
 	if jobs[jobKey(fairplay)] != nil {
 		t.Error("fairplayd.A2 still holds its Mach services")
 	}
@@ -448,6 +457,9 @@ func repruneRoot(t *testing.T, stamp string, fresh, brokenApp bool) {
 	}
 	if _, ok := disabled["com.apple.gamepolicyd"]; ok {
 		t.Error("gamepolicyd still in disabled.plist")
+	}
+	if disabled["com.apple.gpsd"] != true {
+		t.Error("gpsd not in disabled.plist")
 	}
 	if disabled[fairplay] != true {
 		t.Error("fairplayd.A2 not in disabled.plist")
