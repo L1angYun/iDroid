@@ -10,6 +10,7 @@ import unittest
 PANEL = Path(__file__).resolve().parents[2] / "app/src/dev/idroid/panel"
 
 STUBS = {
+    "android.util.Log": "public static int i(String tag, String message) { return 0; }",
     "android.Manifest": 'public static class permission { public static final String BLUETOOTH_PRIVILEGED = ""; }',
     "android.os.Build": "public static class VERSION { public static int SDK_INT = 37; }",
     "android.os.SystemClock": "public static long now; public static long elapsedRealtime() { return now; }",

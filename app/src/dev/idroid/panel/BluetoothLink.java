@@ -383,6 +383,7 @@ final class BluetoothLink {
         if (scanner == null || closed) return;
         class Reports extends ScanCallback {
             volatile boolean stopped;
+            volatile int received, sent;
 
             @Override public void onScanFailed(int error) {
                 if (closed || stopped) return;
@@ -392,6 +393,7 @@ final class BluetoothLink {
 
             @Override public void onScanResult(int type, ScanResult result) {
                 if (closed || stopped) return;
+                received++;
                 try {
                     ScanRecord record = result.getScanRecord();
                     BluetoothDevice device = result.getDevice();
@@ -404,7 +406,9 @@ final class BluetoothLink {
                     if (packet == null) return;
                     synchronized (BluetoothLink.this) {
                         if (closed || stopped || le == null || le.getFileDescriptor() != fd) return;
-                        if (Os.write(fd, packet, 0, packet.length) == packet.length && result.isConnectable()) {
+                        if (Os.write(fd, packet, 0, packet.length) != packet.length) return;
+                        sent++;
+                        if (result.isConnectable()) {
                             Peripheral target = new Peripheral(device, record);
                             if (!target.services.isEmpty()) peers.add(packet, target);
                         }
@@ -423,6 +427,7 @@ final class BluetoothLink {
         } finally {
             callback.stopped = true;
             scanner.stopScan(callback);
+            Log.i(TAG, "LE scan: received=" + callback.received + " sent=" + callback.sent);
         }
     }
 }

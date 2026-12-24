@@ -442,10 +442,10 @@ iOS stops guest scans, the guest's GATT client and guest headset playback. Andro
 other connections stay on.
 The firmware remembers the iOS switch across restarts.
 
-With iPhone14,7 on 24B156, `--bluetooth-socket` publishes the radio module in
+With iPhone14,7 on 24B156 or iPhone17,1 on 24C101, `--bluetooth-socket` publishes the matching radio module in
 IOKit and selects the firmware's virtual H4 transport only for `bluetoothd`.
 Safe mode and unsupported devices keep the idle VM path. The stock daemon
-handles apps and their iOS permissions. On this build, Settings uses Classic
+handles apps and their iOS permissions. On both builds, Settings uses Classic
 Inquiry in addition to LE scanning. A foreground inquiry can deliver real
 BR/EDR sightings to the stock Settings list. The guest gets no direct access
 to Android's controller or list of bonded devices.
@@ -461,6 +461,11 @@ powers the guest on. No Android setting stores a second power state.
 
 The panel accepts one connection per scan on a private Unix sequenced-packet
 socket. Both ends check the peer UID. A silent connection requests LE reports.
+On 24C101 the virtual controller handles the observed 19-byte stop and
+39-byte scan settings for command `0xfe3a`. The daemon can keep scanning
+enabled from boot even after the panel declines an early request. A new
+configuration or inquiry may request another socket after the old one
+closes. The same foreground input and rate checks apply to every request.
 Each report holds six address bytes in network order, address type, connectable
 flag, signed RSSI and up to 62 bytes of legacy advertising and scan response
 data. Android 12–14 lacks a public address-type API, so these releases use

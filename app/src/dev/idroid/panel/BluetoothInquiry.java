@@ -32,6 +32,7 @@ final class BluetoothInquiry extends BroadcastReceiver {
     private final Map<BluetoothDevice, Integer> found = new HashMap<>();
     private final boolean observeAccessory;
     private volatile boolean started, stopped, finished;
+    private volatile int received, sent;
 
     private BluetoothInquiry(FileDescriptor fd, BluetoothDiscovery.AudioPeers<BluetoothDevice> audio,
                              boolean observeAccessory) {
@@ -93,8 +94,10 @@ final class BluetoothInquiry extends BroadcastReceiver {
         context.registerReceiver(receiver, filter, Manifest.permission.BLUETOOTH_PRIVILEGED, null,
                 Build.VERSION.SDK_INT >= 33 ? Context.RECEIVER_EXPORTED : 0);
         try {
-            if (idle(context, adapter) && !receiver.stopped && Os.poll(fds, 0) == 0)
+            boolean idle = idle(context, adapter);
+            if (idle && !receiver.stopped && Os.poll(fds, 0) == 0)
                 receiver.started = inquiry.tryStart(SystemClock.elapsedRealtime(), adapter::startDiscovery);
+            android.util.Log.i("iDroidBluetooth", "Classic inquiry: idle=" + idle + " started=" + receiver.started);
             // An existing link may prevent a radio inquiry. The accessory
             // socket can still arrive, including after ACTION_ACL_CONNECTED.
             if (observeAccessory) receiver.awaitAccessory(fds, adapter, pairing, requested);
@@ -103,6 +106,8 @@ final class BluetoothInquiry extends BroadcastReceiver {
             receiver.stopped = true;
             context.unregisterReceiver(receiver);
             receiver.cancelRadio(adapter);
+            android.util.Log.i("iDroidBluetooth", "Classic inquiry: received=" + receiver.received
+                    + " sent=" + receiver.sent);
         }
     }
 
@@ -164,6 +169,7 @@ final class BluetoothInquiry extends BroadcastReceiver {
             BluetoothDevice device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE);
             if (device == null) return;
             if (BluetoothDevice.ACTION_FOUND.equals(action)) {
+                received++;
                 // API 36.1+ reports the transport of this sighting.
                 // Older versions only expose the remote's supported transports.
                 int type = intent.getIntExtra(BluetoothDevice.EXTRA_DISCOVERY_RESULT_TYPE,
@@ -188,6 +194,7 @@ final class BluetoothInquiry extends BroadcastReceiver {
                     deviceClass(cls), rssi, name);
             if (packet != null && !stopped && Os.write(fd, packet, 0, packet.length) == packet.length) {
                 found.put(device, null);
+                sent++;
                 audio.report(packet, device, SystemClock.elapsedRealtime());
             }
         } catch (ErrnoException | IOException | RuntimeException ignored) {

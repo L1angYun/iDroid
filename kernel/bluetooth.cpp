@@ -44,6 +44,7 @@ struct Controller {
   bool inquiry_complete = true, results[3] = {true, true, false};
   bool pairing_events = false;
   bool scanning = false, meta_events = false, reports = false;
+  bool configured_scan = false;
   bool enhanced_complete = false, listed = false;
   uint8_t filter[7]{};
   Clock::time_point inquiry = never;
@@ -263,6 +264,14 @@ struct Controller {
         }
         break;
       case 0xfe37: required(12); break;  // low-power scan parameters
+      case 0xfe3a:
+        // D93AP / 24C101 uses this in place of fe29. Observed on the
+        // virtual transport: 19-byte stop, or two 10-byte scan entries
+        // after the header. Reject other shapes without changing state.
+        if (n == 19 && p[0] == 0) configured_scan = scanning = false;
+        else if (n == 39 && p[0] == 2) configured_scan = scanning = true;
+        else status = 0x12;
+        break;
       case 0xfe3b:
         if (required(1)) event[2] += 248;
         break;
@@ -1022,7 +1031,13 @@ void* serve(void* opaque) {
         if (accessory < 0) accessory = connect_panel('J');
       }
     }
-    if (active != state.discovering()) {
+    // 24C101 can keep LE enabled continuously from boot. The panel declines
+    // that first connection before HomeReady. A new scan configuration or
+    // Settings inquiry can renew a closed socket, never an active one. The
+    // panel still requires recent input, foreground, permissions and a slot.
+    const bool renew = scan < 0 && state.configured_scan && state.discovering() &&
+                       ((op == 0xfe3a && !event[6]) || (!searching && state.inquiring()));
+    if (active != state.discovering() || renew) {
       if (scan >= 0) close(scan);
       scan = state.discovering() ? connect_panel() : -1;
     }

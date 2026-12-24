@@ -127,8 +127,38 @@ int main() {
   command(0xfe29, {2,0,0,0,0,0,0,0,0}, 0x12);
   command(0xfe29, {0x19,0,0,0,0,0,0,0,0});
   command(0xfe29, {0,0,0,0,0,0,0,0,0});
+  Bytes start_scan(39), stop_scan(19);
+  start_scan[0] = 2;
+  command(0xfe3a, {}, 0x12);
+  command(0xfe3a, Bytes(39), 0x12);
+  command(0xfe3a, start_scan);
+  command(0xfe3a, Bytes(18), 0x12);
+  command(0x200b, {1,64,0,32,0,0,0}, 0x0c);  // malformed stop did not disable scanning
+  command(0xfe3a, stop_scan);
   command(0x200b, {1,32,0,64,0,0,0}, 0x12);
   command(0x200b, {1,64,0,32,0,0,0});
+  command(0x200c, {1, 0});
+  command(0xfe3a, stop_scan);
+  command(0x2001, {2,0,0,0,0,0,0,0});
+  command(0x0c01, {0,0,0,0,0,0,0,32});
+  assert(!ready(server, 0));
+  command(0xfe3a, start_scan);
+  assert(ready(server));
+  int scan_peer = accept(server, nullptr, nullptr);
+  assert(scan_peer >= 0);
+  command(0xfe3a, start_scan);
+  assert(!ready(server, 25));  // updating parameters does not duplicate a scan
+  close(scan_peer);
+  assert(!ready(server, 25));  // a closed socket does not start scanning on its own
+  command(0xfe3a, start_scan);
+  assert(ready(server));
+  scan_peer = accept(server, nullptr, nullptr);
+  assert(scan_peer >= 0);
+  command(0xfe3a, stop_scan);
+  unsigned char last;
+  assert(ready(scan_peer) && read(scan_peer, &last, 1) == 0);
+  close(scan_peer);
+  command(0x0c01, Bytes(8));
   command(0x200c, {1, 0});
   command(0x200b, {1,64,0,32,0,0,0}, 0x0c);
   command(0x2001, {2,0,0,0,0,0,0,0});
@@ -569,7 +599,13 @@ int main() {
   ended(offer);
   for (uint8_t size : {0, 12}) {
     resume(true, size == 12, true);
+    // The route confirmation and HCI commands travel on separate sockets.
+    // Wait for delivery of a queued Information Request before asking for
+    // encryption. Read Encryption Key Size fails in both earlier states.
+    send_bytes(tx, {2,1,32,10,0,6,0,1,0,10,1,2,0,2,0});
+    assert(event(rx) == Bytes({4,19,5,1,1,0,1,0}));
     send_bytes(offer, {'S',size});
+    fromGuest({6,0,1,0,10,1,2,0,2,0});
     command(0x1408, {1,0}, 0x0c);
     send_bytes(tx, {1,0x13,4,3,1,0,1});
     assert(event(rx) == Bytes({4,15,4,0,1,0x13,4}));
