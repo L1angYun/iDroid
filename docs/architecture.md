@@ -53,7 +53,7 @@ preparation step, compiled both as `libfwprep.so` for the Android app and as a h
 
 1. **Firmware download / import (`SetupActivity`, `FirmwareDownload.java`).** The app
    downloads the IPSW members it needs (the device tree, the System volume and the OS, App
-   and ExclaveOS cryptexes, ~12.86 GB for iPhone19,3) from Apple's CDN via HTTP byte ranges, resumable and verified against
+   and ExclaveOS cryptexes, ~12.17 GB for iPhone17,1) from Apple's CDN via HTTP byte ranges, resumable and verified against
    the ZIP's CRCs, into `files/firmware/` (or reads them directly from a local IPSW on the
    phone). For the Apple TV, which has no IPSW, it downloads the whole OTA update
    ([tvOS](tvos.md)).
@@ -84,9 +84,9 @@ preparation step, compiled both as `libfwprep.so` for the Android app and as a h
    limit is too low, the loader patches individual pages instead. An older cache has
    lost that distinction, so the loader only looks for those moves in the pure text
    of libSystem components and the Objective-C runtime. Incremental cache patches
-   leave existing indexes intact. The iPhone 18 Pro Max image (24C101) gets generic
-   cache preparation only. The loader keeps the `arm64e_x1` filenames and reports
-   CPU subtype 12 for that cache. Patches for the old 24B156 addresses are excluded.
+   leave existing indexes intact. Both 24C101 phones use generic cache preparation.
+   The iPhone 16 Pro uses `arm64e`. For the 18 Pro Max the loader keeps the
+   `arm64e_x1` filenames and reports CPU subtype 12. Neither uses the old 24B156 addresses.
 4. **IOKit registry (`fwprep registry`).** Compiles the device tree into
    `System/Library/Caches/idroid/registry.bin`. The app refreshes older registries at boot.
    For local IPSW installs without a retained tree, fwprep updates the battery and motion
@@ -415,11 +415,23 @@ one NDEF message of at most 65,536 bytes. Negative values end the session
 shows the Android prompt. Approval expires after 30 seconds and scanning after
 60 seconds. Each tag is a read-only snapshot. Closing the socket releases the reader.
 
-To test on an NFC phone, install the updated assistant and read a text tag and a URI
-tag in separate sessions. Verify that URLs stay closed. Repeat with NFC off, deny the
+To test on an NFC phone, start with the assistant closed. Open the reader in a
+separate app with its own NFC permissions. Confirm its application identifier in
+the Android prompt and check the app receives a text tag and a URI in separate sessions.
+The optional assistant can also show these records without opening URLs. Repeat with NFC off, deny the
 prompt, lock the phone and leave the app mid-scan. Each new scan should require fresh
 consent. An app using multiple reads should receive successive tags until cancellation
 or timeout. An ordinary app without the entitlement should get no reader.
+
+The NFC workflow also compiles `tests/ios/NfcAvailability.m` as a standalone test
+bundle with its own identifier. The test links only Apple frameworks. On a test
+root, stage `NfcAvailability.app` under a new test container in
+`/var/containers/Bundle/Application`. Run its executable under ikernel using
+a separate `--scratch` directory while the iPhone panel is open. It re-executes
+through the guest's normal exec path and queries `readingAvailable` without
+opening a scan. The expected result with the host reader enabled is `yes`.
+This checks discovery only. A physical tag and a foreground app are needed
+to check the consent prompt and delivery of a message.
 
 ### Bluetooth discovery, pairing and GATT
 

@@ -9,6 +9,7 @@ on:
       - 'scripts/build-installer.sh'
       - 'tests/host/nfcclienttest.cpp'
       - 'tests/host/nfcframetest.c'
+      - 'tests/ios/NfcAvailability.*'
       - '.github/workflows/nfc.yml'
   workflow_dispatch:
 
@@ -76,6 +77,23 @@ jobs:
           if not info.get("NFCReaderUsageDescription", "").strip():
               sys.exit("Missing NFC usage description")
           PY
+      - name: Build an independent iOS reader availability test
+        run: |
+          app=build/NfcAvailability.app
+          mkdir -p "$app"
+          cp tests/ios/NfcAvailability.plist "$app/Info.plist"
+          xcrun -sdk iphoneos clang -arch arm64 -miphoneos-version-min=16.0 -fobjc-arc \
+            -Wall -Wextra -Werror -framework Foundation -framework CoreNFC \
+            tests/ios/NfcAvailability.m -o "$app/NfcAvailability"
+          codesign -f -s - --entitlements tests/ios/NfcAvailability.entitlements "$app"
+          codesign --verify "$app"
+          tar -C build -cf "$RUNNER_TEMP/ndef-test.tar" NfcAvailability.app
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ndef-test
+          path: ${{ runner.temp }}/ndef-test.tar
+          retention-days: 1
+          if-no-files-found: error
       - name: Collect guest components for local Android device testing
         if: github.ref == 'refs/heads/iphone18pm-nfc'
         run: |

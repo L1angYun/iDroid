@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="https://idroid.run/">Website</a> ·
-  <a href="docs/iphone18pm-nfc-zh.md">iPhone 18 Pro Max 与 NFC 使用说明</a> ·
+  <a href="docs/iphone18pm-nfc-zh.md">iPhone 16 Pro、小米 17 Pro Max 与 NFC 使用说明</a> ·
   <a href="https://github.com/tiann/iDroid/releases/latest">Upstream APK</a> ·
   <a href="https://youtube.com/shorts/Af5EwiU-crM">Demo Video</a> ·
   <a href="KNOWN-ISSUES.md">Known Issues</a> ·
@@ -47,7 +47,8 @@ Apple's other systems are built on the same kernel, so iDroid runs them too: see
 
 | System | Device | Status | Download | Free storage |
 | --- | --- | --- | --- | --- |
-| **iOS 27.3.1** | iPhone 18 Pro Max | Default in this branch, experimental | 12.86 GB | 55 GB |
+| **iOS 27.3.1** | iPhone 16 Pro | Default in this branch, experimental | 12.17 GB | 53 GB |
+| **iOS 27.3.1** | iPhone 18 Pro Max | Experimental, requires CSSC and PAuth_LR | 12.86 GB | 55 GB |
 | **iOS 27.2.1** | iPhone 14 | Existing installations and optional fallback | 11 GB | 50 GB |
 | **iPadOS 27.2.1** | iPad mini (6th generation) | Supported | 10.5 GB | 50 GB |
 | **macOS 27.2.1** | MacBook Air (M1) | Experimental | 14 GB | 65 GB |
@@ -55,14 +56,12 @@ Apple's other systems are built on the same kernel, so iDroid runs them too: see
 | **tvOS 27.3** ([guide](docs/tvos.md)) | Apple TV 4K | Experimental | 5 GB | 26 GB |
 | **HomeView Software 27.3** ([guide](docs/homeview.md)) | Apple HomeView | Experimental | 7.4 GB | 29 GB |
 
-New iPhone installations use the [24C101 restore image](https://updates.cdn-apple.com/2026FallFCS/0c005b40-e91c-4d78-a2d3-0f4a00b8c40e/iPhone19,2,iPhone19,3,iPhone19,7_27.3.1_24C101_Restore.ipsw)
-and the iPhone19,3 device tree. The full local IPSW is 14.08 GB. Existing iPhone 14
-installations keep their system and data. The two phones share one installation slot.
-The new firmware needs CSSC and PAuth_LR. If the CPU check fails on the firmware
-screen, you can choose the iPhone 14 image instead. Both support the NDEF reader.
-The new build uses generic cache preparation. It has no validated CPU rendering patches
-or Bluetooth transport for 24C101. Use a supported GPU. Booting this image on a phone
-still needs verification.
+New iPhone installations default to the [iPhone 16 Pro restore image](https://updates.cdn-apple.com/2026FallFCS/b43ae717-54e3-486d-a78d-82580daef75d/iPhone17,1_27.3.1_24C101_Restore.ipsw)
+with board D93AP and a 1206 × 2622 display. The full IPSW is 13.08 GB.
+Choose the phone model during setup, before downloading. The three phone profiles
+share one installation slot. Existing installations keep their system and data.
+The two 24C101 phones use different firmware, device trees and cache architectures.
+Use a supported GPU for 24C101. CPU rendering and Bluetooth remain unverified on that build.
 
 Choose a system on the welcome screen, and add others later in **Settings → Device**. The app
 downloads and prepares each of them on the phone. They are installed side by side, each with
@@ -131,7 +130,7 @@ The in-app setup guide checks your device automatically. See
 | **Memory** | 6 GB RAM for iOS, 8 GB recommended. Support for 4 GB is experimental. Enable memory expansion if available. |
 | **Free storage** | 55 GB free for iOS (less when using a local IPSW file), 24 to 65 GB for [the other systems](#supported-systems) |
 | **GPU** | Android 11 or later and a supported GPU ([KNOWN-ISSUES.md](KNOWN-ISSUES.md#gpu)). Other devices are not supported: iOS starts there only once you choose CPU rendering, which is slow. |
-| **Firmware** | iOS 27.3.1 for iPhone 18 Pro Max, or [another system's](#supported-systems), downloaded from Apple's servers during setup (Apple's software, under Apple's license; complying with that license is up to you) |
+| **Firmware** | iOS 27.3.1 for iPhone 16 Pro, or [another system's](#supported-systems), downloaded from Apple's servers during setup (Apple's software, under Apple's license; complying with that license is up to you) |
 
 ## Getting started
 
@@ -168,15 +167,15 @@ can follow iOS only when Android exposes them as individually controllable light
 
 ### NFC tags on iPhone (experimental)
 
-Turn on NFC in Android. In **Settings → Apps and files**, install or update **iDroid
-Assistant**. Open the assistant in iOS, tap **Scan NFC tag**, approve the Android
-prompt, then hold an NDEF tag near the phone. The assistant displays text and links
-without opening them. The session ends on the first read, cancellation, timeout or
-leaving the foreground. Android contactless payments may pause during scanning.
+Turn on Android NFC and start a scan directly in an eligible iOS app using
+[`NFCNDEFReaderSession`](docs/architecture.md#nfc-tag-reading). Check the app
+identifier in the Android prompt before approving each session. Hold an NDEF tag
+against the reader. The app receives the message through its own Core NFC delegate.
+The assistant is optional. It provides a sample text and link reader under **Scan NFC tag**.
 
-The [NDEF reader adapter](docs/architecture.md#nfc-tag-reading) also supports eligible
-iPhone apps using `NFCNDEFReaderSession`. It is read-only. Raw tag commands, writing,
-card emulation and Apple Pay are outside its scope.
+Reading requires an active app, the NFC reader entitlement and an NFC usage description.
+Android contactless payments may pause during scanning. Raw tag commands, writing,
+card emulation and Apple Pay are outside the scope of this read-only adapter.
 
 ### External mice
 
@@ -244,7 +243,7 @@ docker run --rm -it \
 ```
 
 The image contains no Apple firmware: on first start, it downloads the required iOS
-firmware (~12.86 GB for iPhone19,3) from Apple's servers into the `idroid-data` volume and prepares the
+firmware (~12.17 GB for iPhone17,1) from Apple's servers into the `idroid-data` volume and prepares the
 rootfs; subsequent runs reuse that volume. Once booted, open http://127.0.0.1:8080 for the
 interactive web viewer. See [Dockerfile](Dockerfile) and
 [docker-compose.yml](docker-compose.yml) to build locally or mount optional guest

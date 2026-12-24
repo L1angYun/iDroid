@@ -1,0 +1,9 @@
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>org.example.NfcAvailability</string>
+  <key>CFBundleExecutable</key><string>NfcAvailability</string>
+  <key>CFBundleName</key><string>NfcAvailability</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>NFCReaderUsageDescription</key><string>Check whether this device has an NDEF reader.</string>
+</dict></plist>
